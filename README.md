@@ -2,6 +2,8 @@
 
 A one-screen, manga-page portfolio. Plain HTML, CSS and JS, no build step.
 
+This is an early alpha: rough and unfinished, more ideas pinned to a wall than a finished site.
+
 ## Run
 
 ```bash

@@ -1,9 +1,9 @@
 /* ---------------------------------------------------------------
    Edit these first.
    --------------------------------------------------------------- */
-const NAME = 'NAME';
+const NAME = "Clyde Mariano D'souza";
 const GITHUB = 'https://github.com/clyde-dsouza1';
-const EMAIL = 'you@example.com';
+const EMAIL = 'clyde.dsouza1803@gmail.com';
 
 /* One entry per project. Order here is chapter order (第1話, 第2話, ...).
    img     : base name in assets/img (uses -sm in the grid, -lg when opened)
