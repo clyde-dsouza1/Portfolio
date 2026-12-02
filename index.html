@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NAME / portfolio</title>
+  <meta name="description" content="Solo developer: games, desktop tools and AI experiments.">
+  <meta name="theme-color" content="#f1ece2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+Devanagari:wght@500&family=Noto+Sans+JP:wght@500;900&family=Space+Grotesk:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+  <!-- Hand-inked edges: noise displaces straight CSS borders into a wobbly brush line. -->
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="rough" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="rough-fine" x="-4%" y="-4%" width="108%" height="108%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="2" seed="3" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+
+  <header class="rail" id="rail">
+    <h1 class="rail__name"><span data-name>NAME</span></h1>
+    <p class="rail__jp" lang="ja">ひとり開発者</p>
+
+    <div class="rail__tools">
+      <label class="tone">
+        <span class="cap"><span lang="ja">網点</span> / tone</span>
+        <input type="range" id="tone" min="4" max="12" step="1" value="5" aria-describedby="tone-help">
+        <span class="sr" id="tone-help">Changes the halftone dot size on every picture.</span>
+      </label>
+      <button class="rail__btn cap" type="button" id="credits-btn" data-links="credits" aria-haspopup="dialog">
+        <span lang="es">Colofón</span> / credits
+      </button>
+    </div>
+
+    <p class="rail__cap cap" aria-hidden="true">move / <span lang="ja">動かす</span> &nbsp; click / <span lang="ja">開く</span> &nbsp; arrows / <span lang="ja">移動</span></p>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="page" id="page">
+
+      <section class="panel cover" data-z="10" aria-labelledby="intro-title">
+        <div class="cover__clip">
+        <div class="cover__lines" aria-hidden="true"></div>
+        <div class="cover__art media" data-pos="0.5,0.4" data-crop="1">
+          <img src="assets/img/storm-sm.webp" width="720" height="1018" decoding="async"
+               alt="Hokusai woodblock sketch of a rider pushing through a violent storm of wind and rain.">
+        </div>
+        <svg class="cover__gutter" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <line class="cover__gutter-plate" x1="56.4" y1="0" x2="45" y2="100"/>
+          <line x1="55.6" y1="0" x2="44.2" y2="100"/>
+        </svg>
+
+        <p class="cap cover__meta">vol. 01 / <span lang="es">índice</span> / 2026</p>
+        <p class="cover__jp" lang="ja">
+          <span class="sr">ひとりで、つくる。 Make it, alone.</span>
+          <span class="cover__chars" aria-hidden="true"><span>ひ</span><span>と</span><span>り</span><span>で</span><span>、</span><span>つ</span><span>く</span><span>る</span><span>。</span></span>
+        </p>
+        <p class="sfx cover__sfx" aria-hidden="true" lang="ja">ゴゴゴ</p>
+
+        <div class="cover__box">
+          <h2 class="cover__title" id="intro-title">Games, desktop tools and AI experiments, built solo.</h2>
+          <p class="cover__body">MCA student. I make games in Unity and C#, write small tools that fix my own annoyances, and test what AI models can actually do.</p>
+        </div>
+        <p class="cap cover__credit">pl. 0 / 北斎漫画 vol. 6 / The Met, CC0</p>
+        </div>
+      </section>
+
+      <!-- Project panels are rendered from PROJECTS in main.js -->
+
+      <section class="panel panel--about offreg" data-zoom="about" data-z="30" aria-labelledby="about-title">
+        <span class="sfx panel__sfx" aria-hidden="true" lang="ja">カリカリ</span>
+        <div class="panel__media media" data-pos="0.5,0.47" data-crop="1.8" data-tone="1.4,0.93">
+          <img src="assets/img/sketches-sm.webp" width="720" height="1056" decoding="async"
+               alt="Hokusai sketch page: a scholar kneels at his work arranging a plant, beside a giant toad and a row of small figures.">
+        </div>
+        <div class="panel__text">
+          <p class="cap">pl. 4 / <span lang="pt">sobre</span></p>
+          <h2 class="panel__title" id="about-title"><button class="panel__open" type="button" aria-haspopup="dialog"><span lang="de">Über mich</span></button></h2>
+          <p class="panel__tag">Started with game mods, never really stopped.</p>
+        </div>
+      </section>
+
+      <section class="panel panel--contact" data-z="45" aria-labelledby="contact-title">
+        <p class="cap"><span lang="hi">संपर्क</span> / <span lang="ja">連絡</span> / contact</p>
+        <div class="bubble">
+          <h2 class="bubble__text" id="contact-title">Open to internships, game jams and collaborations.</h2>
+        </div>
+        <div class="strip">
+          <button class="strip__btn panel__open" type="button" data-links="contact" aria-haspopup="dialog">
+            <span>Get in touch / <span lang="es">escríbeme</span></span>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7l-10 10"/><path d="M8 7l9 0l0 9"/></svg>
+          </button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="zoom" id="zoom" role="dialog" aria-modal="true" aria-labelledby="zoom-title" hidden>
+    <div class="zoom__backdrop" data-close></div>
+    <div class="zoom__sheet" id="zoom-sheet">
+      <figure class="zoom__media">
+        <img id="zoom-img" alt="">
+        <canvas id="zoom-canvas" hidden></canvas>
+        <figcaption class="cap" id="zoom-credit"></figcaption>
+      </figure>
+      <div class="zoom__body" id="zoom-body"></div>
+      <button class="zoom__close" type="button" data-close aria-label="Close">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
+        <span class="cap">esc / 閉じる</span>
+      </button>
+    </div>
+    <div class="zoom__frame" id="zoom-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>
