@@ -1,0 +1,86 @@
+.fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-fx);
+}
+
+/* ---- speed lines ---- */
+.fx-burst-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.fx-burst {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  animation: fx-burst 0.36s steps(4, end) forwards;
+}
+.fx-burst--ink path { fill: var(--ink); }
+.fx-burst--crimson path { fill: var(--crimson); }
+.fx-burst--jade path { fill: var(--jade); }
+.fx-burst--paper path { fill: var(--paper); }
+@keyframes fx-burst {
+  0% { transform: scale(0.55); opacity: 1; }
+  60% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1.2); opacity: 0; }
+}
+
+/* ---- impact frame: inverts everything underneath for two frames ---- */
+.fx-impact {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  mix-blend-mode: difference;
+  display: none;
+}
+.fx-impact.is-on {
+  display: block;
+}
+
+/* ---- Monogatari text card ---- */
+.fx-card {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: none;
+  background: var(--crimson);
+  color: var(--paper);
+}
+.fx-card[data-variant='ink'] {
+  background: var(--ink);
+}
+.fx-card.is-on {
+  display: block;
+}
+.fx-card__chapter {
+  position: absolute;
+  left: 7vw;
+  top: 9vh;
+  font: 800 clamp(16px, 2.2vw, 26px) / 1 var(--f-cjk);
+  letter-spacing: 0.3em;
+}
+.fx-card__title {
+  position: absolute;
+  left: 7vw;
+  right: 20vw;
+  bottom: 14vh;
+  font: 800 clamp(44px, 10vw, 160px) / 0.95 var(--f-serif);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.fx-card__cjk {
+  position: absolute;
+  right: 6vw;
+  top: 8vh;
+  writing-mode: vertical-rl;
+  font: 900 clamp(64px, 14vw, 220px) / 1 var(--f-cjk);
+  color: var(--ink);
+}
+.fx-card[data-variant='ink'] .fx-card__cjk {
+  color: var(--crimson);
+}

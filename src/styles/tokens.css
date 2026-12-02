@@ -1,0 +1,43 @@
+:root {
+  /* palette — ink does the heavy lifting, crimson is the panel colour, jade stays rare */
+  --crimson: #d1202f;
+  --crimson-deep: #a5141f;
+  --ink: #141210;
+  --ink-soft: #2a2622;
+  --paper: #efe8da;
+  --paper-dim: #e2d9c6;
+  --jade: #0b8a4e;
+  --splash: #f2b705;
+
+  /* type */
+  --f-body: 'Inter Variable', system-ui, sans-serif;
+  --f-sans: 'Anton', 'Impact', sans-serif;
+  --f-block: 'Archivo Black', 'Arial Black', sans-serif;
+  --f-cond: 'Bebas Neue', 'Anton', sans-serif;
+  --f-serif: 'Shippori Mincho B1', 'Noto Serif TC', serif;
+  --f-cjk: 'Noto Serif TC', 'Shippori Mincho B1', serif;
+
+  /* ink */
+  --bw: 4px;
+  --bw-thin: 2px;
+  --shadow: 4px 4px 0 var(--ink);
+  --shadow-lg: 8px 8px 0 var(--ink);
+
+  /* motion */
+  --snap: cubic-bezier(.2, 1.8, .4, 1);
+  --cut: cubic-bezier(.7, 0, .2, 1);
+
+  /* layout */
+  --nav-h: 56px;
+  --gutter: clamp(16px, 4vw, 48px);
+  --max: 1240px;
+
+  /* layers */
+  --z-grain: 1;
+  --z-content: 2;
+  --z-nav: 50;
+  --z-toast: 60;
+  --z-player: 55;
+  --z-fx: 90;
+  --z-card: 100;
+}
