@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>hand harness</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#ccc;font:12px monospace}
+#stage{position:fixed;inset:0}
+#hand{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:min(90vh,980px);width:min(60vw,calc(min(90vh,980px)*.86))}
+.b{position:absolute;padding:6px 10px;border:1px solid #555;color:#eee;background:#000;cursor:pointer;transform:translate(-50%,-50%)}
+#hud{position:fixed;left:8px;top:8px}
+</style></head>
+<body><div id="stage"><div id="hand"></div></div><div id="hud"></div>
+<script type="module" src="./harness.tsx"></script></body></html>

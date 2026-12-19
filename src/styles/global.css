@@ -4,51 +4,36 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden; /* one screen: the page itself never scrolls */
+  overscroll-behavior: none;
+  background: var(--bg);
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
 
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-.lenis.lenis-stopped {
-  overflow: hidden;
-}
-
 body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--paper);
-  color: var(--ink);
-  font: 400 17px/1.6 var(--f-body);
+  color: var(--fg);
+  font: 400 15px/1.6 var(--f-body);
+  font-variation-settings: var(--sans-casual);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-}
-
-/* Paper grain: a static noise tile, ink-coloured speckle at low alpha. Never animated. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-grain);
-  pointer-events: none;
-  opacity: 0.32;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 .07 0 0 0 0 .06 0 0 0 -1.6 .95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 #root {
   position: relative;
-  z-index: var(--z-content);
+  height: 100%;
 }
 
 img,
 video,
-svg {
+svg,
+canvas {
   display: block;
   max-width: 100%;
 }
@@ -62,21 +47,43 @@ button {
   color: inherit;
 }
 
-::selection {
-  background: var(--crimson);
-  color: var(--paper);
-}
-
-:focus-visible {
-  outline: 3px solid var(--crimson);
-  outline-offset: 3px;
+pre {
+  margin: 0;
 }
 
 h1,
 h2,
 h3,
-p {
+p,
+ul,
+ol,
+dl,
+dd {
   margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+::selection {
+  background: var(--holo);
+  color: var(--bg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--holo);
+  outline-offset: 3px;
+}
+/* pill-shaped focus only on controls (never on containers: radius clips scroll areas) */
+:is(button, a):focus-visible {
+  border-radius: 999px;
+}
+[tabindex='-1']:focus,
+[tabindex='-1']:focus-visible {
+  outline: none;
 }
 
 /* ---------- utilities ---------- */
@@ -93,63 +100,72 @@ p {
   border: 0;
 }
 
-.skip-link {
-  position: fixed;
-  left: 12px;
-  top: -60px;
-  z-index: 200;
-  background: var(--ink);
-  color: var(--paper);
-  padding: 10px 14px;
-  font: 700 14px var(--f-body);
-  text-decoration: none;
-}
-.skip-link:focus {
-  top: 12px;
+.mono {
+  font-family: var(--f-mono);
+  font-variation-settings: var(--mono-casual);
 }
 
-.wrap {
-  width: min(var(--max), 100% - 2 * var(--gutter));
-  margin-inline: auto;
+/* Blinking caret, stepped on/off, never faster than 1Hz. */
+.caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-left: 0.15em;
+  vertical-align: -0.14em;
+  border-radius: 2px;
+  background: currentColor;
+  animation: caret 1.06s steps(1, end) infinite;
+}
+@keyframes caret {
+  50% { opacity: 0; }
 }
 
-/* Line boil: outlines wobble at 8fps via the shared SVG filter. Headlines only. */
-.boil {
-  filter: url(#boil);
-}
-.boil-strong {
-  filter: url(#boil-strong);
-}
-
-/* Screentone as cel shading inside shapes only. */
-.tone {
-  background-image: radial-gradient(var(--ink) 28%, transparent 30%);
-  background-size: 7px 7px;
-}
-
-.kicker {
-  font: 400 15px/1 var(--f-cond);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.chapter-label {
+/* ( ROUND BUTTON ) — rounded ASCII brackets that glow on hover. */
+.rbtn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font: 400 15px/1 var(--f-cond);
-  letter-spacing: 0.2em;
+  gap: 0.6ch;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-hi);
+  font: 600 14px/1 var(--f-mono);
+  font-variation-settings: var(--mono-casual);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 999px;
+  transition: text-shadow 0.2s, color 0.2s;
 }
-.chapter-label b {
-  font: 800 16px/1 var(--f-cjk);
-  letter-spacing: 0.1em;
-  background: var(--ink);
-  color: var(--paper);
-  padding: 5px 8px 6px;
+.rbtn::before {
+  content: '(';
+  color: var(--dim-text);
+  transition: transform 0.25s var(--snap), color 0.2s;
+}
+.rbtn::after {
+  content: ')';
+  color: var(--dim-text);
+  transition: transform 0.25s var(--snap), color 0.2s;
+}
+.rbtn:hover,
+.rbtn:focus-visible {
+  color: #fff;
+  text-shadow: 0 0 10px var(--holo-glow);
+}
+.rbtn:hover::before,
+.rbtn:focus-visible::before {
+  transform: translateX(-3px);
+  color: var(--holo);
+}
+.rbtn:hover::after,
+.rbtn:focus-visible::after {
+  transform: translateX(3px);
+  color: var(--holo);
 }
 
-/* ---------- hit-stop freeze: every CSS animation pauses on the same frame ---------- */
+/* ---------- hit-stop freeze ---------- */
 html.is-frozen *,
 html.is-frozen *::before,
 html.is-frozen *::after {
@@ -157,15 +173,12 @@ html.is-frozen *::after {
   transition: none !important;
 }
 
-/* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .boil,
-  .boil-strong {
-    filter: none;
+  .caret {
+    animation: none;
   }
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
+  .rbtn::before,
+  .rbtn::after {
+    transition: none;
   }
 }

@@ -6,6 +6,8 @@
 export type Skill = {
   name: string;
   mono: string;
+  /** 0–100, drawn as an ASCII progress bar. DRAFT values: tune freely. */
+  level: number;
   /** Item type line, e.g. "Sacred Seal · Engine" */
   type: string;
   flavor: string;
@@ -16,6 +18,7 @@ export const skills: Skill[] = [
   {
     name: 'Unity',
     mono: 'U',
+    level: 80,
     type: 'Sacred Seal · Engine',
     flavor:
       'An engine of many components, few of which agree. Those who wield it learn patience, and the meaning of “missing reference.”',
@@ -24,6 +27,7 @@ export const skills: Skill[] = [
   {
     name: 'C#',
     mono: 'C#',
+    level: 78,
     type: 'Incantation · Language',
     flavor:
       'A tongue of strict types and stricter compilers. Spoken in Unity’s halls, where MonoBehaviours awaken each frame.',
@@ -32,6 +36,7 @@ export const skills: Skill[] = [
   {
     name: 'React',
     mono: 'Re',
+    level: 75,
     type: 'Talisman · Framework',
     flavor:
       'A framework favoured by those who fear the DOM. Its hooks whisper of re-renders long past.',
@@ -40,6 +45,7 @@ export const skills: Skill[] = [
   {
     name: 'TypeScript',
     mono: 'TS',
+    level: 70,
     type: 'Armament · Language',
     flavor:
       'JavaScript, bound in iron types by a careful smith. The wielder errs less, and is told so at length.',
@@ -48,6 +54,7 @@ export const skills: Skill[] = [
   {
     name: 'JavaScript',
     mono: 'JS',
+    level: 78,
     type: 'Consumable · Language',
     flavor:
       'The common tongue of the web, older than it looks. Forgives everything, remembers nothing.',
@@ -56,6 +63,7 @@ export const skills: Skill[] = [
   {
     name: 'Node.js',
     mono: 'No',
+    level: 65,
     type: 'Spirit Ash · Runtime',
     flavor:
       'A summoned runtime that carries JavaScript beyond the browser. Its event loop never rests, nor does it block.',
@@ -64,6 +72,7 @@ export const skills: Skill[] = [
   {
     name: 'Express',
     mono: 'Ex',
+    level: 60,
     type: 'Ashes of War · Framework',
     flavor:
       'A minimalist art of routes and middleware. Learned in a single afternoon, mastered never.',
@@ -72,6 +81,7 @@ export const skills: Skill[] = [
   {
     name: 'MongoDB',
     mono: 'Mg',
+    level: 58,
     type: 'Key Item · Database',
     flavor:
       'A vault that asks no schema of those who enter. Freedom, until the data comes back shaped like a stranger.',
@@ -80,6 +90,7 @@ export const skills: Skill[] = [
   {
     name: 'Python',
     mono: 'Py',
+    level: 70,
     type: 'Sorcery · Language',
     flavor:
       'A serpent-sorcery prized by scholars and tinkerers. Whitespace is sacred; violating it summons IndentationError.',
@@ -88,6 +99,7 @@ export const skills: Skill[] = [
   {
     name: 'Local LLMs',
     mono: 'AI',
+    level: 62,
     type: 'Great Rune · AI',
     flavor:
       'Thinking engines kept at home, fed on VRAM and patience. They answer only to the one who runs them.',
@@ -96,6 +108,7 @@ export const skills: Skill[] = [
   {
     name: 'Git',
     mono: 'Gt',
+    level: 75,
     type: 'Tool · Version control',
     flavor:
       'A ledger of every mistake ever committed, preserved forever. The wise branch before they act.',
@@ -104,6 +117,7 @@ export const skills: Skill[] = [
   {
     name: 'Motion (GSAP / CSS)',
     mono: 'Mo',
+    level: 72,
     type: 'Prayerbook · Animation',
     flavor:
       'Arts of timing and easing, studied by those who believe a button should feel like a punch.',

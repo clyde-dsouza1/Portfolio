@@ -67,13 +67,16 @@ export const site = {
     notFound: "Notice. The page you seek has been consumed.",
   },
 
-  /** Monogatari-style text-card labels for each section. CJK = real words. */
+  /**
+   * Per-section labels: `key` is the DOS function key (nav + shortcut),
+   * `file` is the fake filename shown in window title bars and flash cards.
+   */
   sections: {
-    works: { title: 'WORKS', cjk: '作品', chapter: '第一章' },
-    skills: { title: 'SKILLS', cjk: '技', chapter: '第二章' },
-    about: { title: 'THE VILLAIN', cjk: '反派', chapter: '第三章' },
-    contact: { title: 'CONTACT', cjk: '終章', chapter: '終章' },
-  } satisfies Record<SectionId, { title: string; cjk: string; chapter: string }>,
+    works: { title: 'WORKS', key: 'F1', file: 'WORKS.EXE' },
+    skills: { title: 'SKILLS', key: 'F2', file: 'SKILLS.INV' },
+    about: { title: 'THE VILLAIN', key: 'F3', file: 'DOSSIER.TXT' },
+    contact: { title: 'CONTACT', key: 'F4', file: 'HELLO.BAT' },
+  } satisfies Record<SectionId, { title: string; key: string; file: string }>,
 
   /**
    * Ambient player. Royalty-free tracks only. While this list is empty the

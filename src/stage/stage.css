@@ -1,0 +1,439 @@
+/* ================================================================
+   STAGE — one non-scrolling screen: hand, orbit buttons, chrome.
+   ================================================================ */
+.app {
+  height: 100%;
+}
+
+.stage {
+  --hand-h: min(90vh, 980px);
+  --hand-w: min(60vw, calc(var(--hand-h) * 0.86));
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 46% 40% at 50% 82%, rgba(var(--holo-rgb), 0.07), transparent 70%),
+    var(--bg);
+  font-variation-settings: var(--sans-casual);
+}
+
+/* dot grid that slowly drifts, faded to the edges + scanlines + vignette */
+.stage__bg {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-bg);
+  background-image: radial-gradient(rgba(215, 228, 235, 0.13) 1px, transparent 1.5px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 62%, #000 10%, transparent 78%);
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 62%, #000 10%, transparent 78%);
+  animation: bg-drift 90s linear infinite;
+}
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-chrome);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.6) 100%),
+    repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px);
+}
+@keyframes bg-drift {
+  to { background-position: 26px -260px; }
+}
+
+/* ---------------- the hand ---------------- */
+/* The hand's box never changes size (its canvas would re-layout every frame and blank out).
+   "Stepping back" for a hologram is a transform only: scale from the bottom centre + a slide. */
+.stage__hand {
+  --hand-s: 1;
+  --hand-tx: 0px;
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: var(--z-hand);
+  width: var(--hand-w);
+  height: var(--hand-h);
+  transform: translateX(-50%) translateX(var(--hand-tx)) scale(var(--hand-s));
+  transform-origin: 50% 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  /* stepping back starts as the reveal begins and lands before the palm opens (~0.7s later) */
+  transition: filter 0.6s ease, transform 0.68s cubic-bezier(0.33, 0, 0.2, 1);
+  will-change: transform;
+}
+/* each section presents from its own spot: home steps right (card on its left), about steps
+   left (dossier on its right), works/skills sink a little so the hologram floats over the palm */
+.stage[data-hand='home'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(60px, 14vw, 300px); }
+.stage[data-hand='about'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(-300px, -14vw, -60px); }
+.stage[data-hand='works'] .stage__hand { --hand-s: var(--hs-works, 0.78); }
+.stage[data-hand='skills'] .stage__hand { --hand-s: var(--hs-skills, 0.74); }
+.stage[data-hand='contact'] .stage__hand { --hand-s: var(--hs-contact, 0.84); }
+.stage__hand .ahand {
+  --ahand-bg: transparent;
+  --ahand-fg: #eef3f5;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+.stage[data-phase='open'] .stage__hand {
+  filter: drop-shadow(0 0 22px rgba(var(--holo-rgb), 0.18));
+}
+
+/* ---------------- orbit guide: dotted arc tying the buttons to the hand ---------------- */
+.orbit-guide {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-beam);
+  max-width: none;
+  pointer-events: none;
+  overflow: visible;
+}
+/* the arc draws itself from the left end to the right, in step with the buttons unfolding */
+.orbit-guide__reveal {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 40;
+  stroke-dasharray: 1 1;
+  animation: guide-draw 0.8s cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+.orbit-guide path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.orbit-guide__arc {
+  stroke: rgba(var(--holo-rgb), 0.3);
+  stroke-width: 1.6;
+  stroke-dasharray: 0 9;
+  animation: guide-march 14s linear infinite;
+}
+.orbit-guide__inner {
+  stroke: rgba(var(--holo-rgb), 0.12);
+  stroke-width: 1;
+  stroke-dasharray: 2 14;
+}
+@keyframes guide-march {
+  to { stroke-dashoffset: -180; }
+}
+@keyframes guide-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* ---------------- orbit buttons ---------------- */
+.orbit {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-nav);
+  pointer-events: none;
+}
+.orbit__btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-hi);
+  cursor: pointer;
+  font: 650 15px/1 var(--f-mono);
+  font-variation-settings: var(--mono-casual);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: translate(var(--x), var(--y)) translate(-50%, -50%);
+  transition: transform 0.75s var(--out) calc(var(--i) * 45ms), color 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.orbit__btn:focus-visible {
+  outline: 1px dashed var(--holo-line);
+  outline-offset: 0;
+}
+.orbit__key {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--dim);
+  border-radius: 50%;
+  font-size: 11px;
+  letter-spacing: 0;
+  color: var(--dim-text);
+  transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s, transform 0.3s var(--snap);
+}
+.orbit__label {
+  display: inline-flex;
+  gap: 0.55ch;
+  padding: 2px 0;
+  animation: orbit-bob 4.2s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.8s);
+}
+.orbit__paren {
+  color: var(--dim-text);
+  transition: transform 0.3s var(--snap), color 0.2s;
+}
+.orbit__btn:hover .orbit__label,
+.orbit__btn:focus-visible .orbit__label,
+.orbit__btn.is-on .orbit__label {
+  color: #fff;
+  text-shadow: 0 0 14px var(--holo-glow), 0 0 2px #fff;
+}
+.orbit__btn:hover .orbit__paren:first-child,
+.orbit__btn:focus-visible .orbit__paren:first-child {
+  transform: translateX(-5px);
+  color: var(--holo);
+}
+.orbit__btn:hover .orbit__paren:last-child,
+.orbit__btn:focus-visible .orbit__paren:last-child {
+  transform: translateX(5px);
+  color: var(--holo);
+}
+.orbit__btn:hover .orbit__key,
+.orbit__btn:focus-visible .orbit__key,
+.orbit__btn.is-on .orbit__key {
+  background: var(--holo);
+  border-color: var(--holo);
+  color: var(--bg);
+  box-shadow: 0 0 16px var(--holo-glow);
+  transform: scale(1.12);
+}
+.orbit__btn:active .orbit__key {
+  transform: scale(0.9);
+}
+/* first load: each button slides out of its neighbour's slot along the arc, in sequence */
+.orbit.is-unfolding .orbit__btn {
+  transition: color 0.2s;
+  animation: orbit-unfold 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(80ms + var(--i) * 95ms);
+}
+@keyframes orbit-unfold {
+  from { translate: var(--fx, 0) var(--fy, 0); scale: 0.55; opacity: 0; filter: blur(2px); }
+  60% { opacity: 1; filter: none; }
+  to { translate: 0 0; scale: 1; opacity: 1; }
+}
+@keyframes orbit-bob {
+  50% { transform: translateY(-4px); }
+}
+
+/* docked: a quiet row along the top while a hologram is open */
+.stage.is-docked .orbit__btn {
+  flex-direction: row;
+  gap: 8px;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.stage.is-docked .orbit__key {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+.stage.is-docked .orbit__label {
+  animation: none;
+}
+@media (max-width: 1180px) {
+  .stage.is-docked:not(.is-mobile) .orbit__btn {
+    gap: 6px;
+    padding: 8px 7px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+  .stage.is-docked:not(.is-mobile) .orbit__paren {
+    display: none;
+  }
+}
+
+/* ---------------- chrome ---------------- */
+.stage__id {
+  position: absolute;
+  left: var(--gutter);
+  top: 22px;
+  z-index: var(--z-chrome);
+  pointer-events: none;
+}
+.stage__name {
+  color: var(--fg-hi);
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: 0.2em;
+  line-height: 1.2;
+}
+.stage__role {
+  margin-top: 2px;
+  color: var(--dim-text);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+
+.stage__hint {
+  position: absolute;
+  left: 50%;
+  top: 28px;
+  z-index: var(--z-chrome);
+  transform: translateX(-50%);
+  color: var(--dim-text);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: hint-in 0.8s ease 0.6s both;
+}
+@keyframes hint-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+.stage__foot {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: 14px;
+  z-index: var(--z-chrome);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+.stage__foot > * {
+  pointer-events: auto;
+}
+.stage__status {
+  min-width: 0;
+  padding: 3px 10px 3px 0;
+  background: var(--bg);
+  box-shadow: 12px 0 16px -6px var(--bg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim-text);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.stage__links {
+  flex: none;
+  background: var(--bg);
+  box-shadow: -12px 0 16px -6px var(--bg);
+  border-radius: 999px;
+}
+.stage__prompt {
+  color: var(--holo-dim);
+}
+.stage__links .rbtn {
+  font-size: 12.5px;
+}
+
+/* ---------------- projection beam canvas ---------------- */
+.beam {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-beam);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+/* ---------------- 404, on stage ---------------- */
+/* Centred above the hand; the buttons are docked in the top row while it shows. */
+.stage__lost {
+  position: absolute;
+  left: 50%;
+  top: 9vh;
+  z-index: var(--z-holo);
+  transform: translateX(-50%);
+  text-align: center;
+  color: var(--holo);
+}
+.stage.is-mobile .stage__lost { top: 132px; width: 92vw; }
+.stage.is-mobile .stage__lost-art { font-size: 7px; }
+.stage__lost-art { font-size: 7px; }
+.stage__lost-art {
+  display: inline-block;
+  font-size: clamp(9px, 1.5vw, 16px);
+  font-weight: 700;
+  line-height: 1;
+  white-space: pre;
+  text-align: left;
+  color: #fff;
+  text-shadow: 0 0 12px var(--holo-glow);
+}
+.stage__lost-title {
+  margin-top: 18px;
+  font-size: clamp(22px, 2.6vw, 32px);
+  font-weight: 800;
+  color: var(--fg-hi);
+}
+.stage__lost-sub {
+  margin-top: 6px;
+  color: var(--dim-text);
+  font-size: 14px;
+}
+
+/* ================================================================
+   MOBILE: hand small at the bottom, buttons arc above it
+   ================================================================ */
+.stage.is-mobile {
+  --hand-h: min(50vh, 120vw);
+  --hand-w: min(100vw, calc(var(--hand-h) * 0.86));
+}
+.stage.is-mobile:not([data-hand='none']) .stage__hand {
+  --hand-s: var(--hs-all, 0.7);
+  --hand-tx: 0px;
+}
+.stage.is-mobile .orbit__btn {
+  padding: 8px 6px;
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+  gap: 4px;
+}
+.stage.is-mobile.is-docked .orbit__btn {
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+.stage.is-mobile.is-docked .orbit__paren {
+  display: none;
+}
+.stage.is-mobile .stage__id {
+  top: 16px;
+}
+/* phones: the wrist runs off the bottom edge, centre; the status line (and the notices, see
+   type.css) would sit on it, so the status line is dropped (it is decorative, aria-hidden) */
+.stage.is-mobile.is-docked .stage__id,
+.stage.is-mobile .stage__hint,
+.stage.is-mobile .stage__status {
+  display: none;
+}
+.stage.is-mobile .stage__foot {
+  justify-content: flex-end;
+}
+.stage.is-mobile .stage__foot {
+  bottom: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage__bg,
+  .orbit-guide__reveal,
+  .orbit-guide__arc,
+  .orbit__label,
+  .stage__hint {
+    animation: none;
+  }
+  .orbit__btn {
+    transition: color 0.2s;
+  }
+  /* the hand jumps to its presenting spot (the hologram is placed from it on the next frame) */
+  .stage__hand {
+    transition: filter 0.2s ease;
+  }
+}
