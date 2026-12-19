@@ -390,7 +390,7 @@
   position: absolute;
   right: 10px;
   top: 4px;
-  font: 900 calc(var(--cw) * 0.34) / 1 var(--f-cjk);
+  font: 800 calc(var(--cw) * 0.16) / 1 var(--f-mono);
   color: transparent;
   -webkit-text-stroke: 1px rgba(var(--holo-rgb), 0.55);
   text-shadow: none;
@@ -557,7 +557,7 @@
   gap: 10px;
 }
 .wdetail__glyph {
-  font: 900 clamp(70px, 9cqi, 120px) / 1 var(--f-cjk);
+  font: 800 clamp(40px, 5cqi, 64px) / 1 var(--f-mono);
   color: transparent;
   -webkit-text-stroke: 1.2px rgba(var(--holo-rgb), 0.8);
   text-shadow: 0 0 24px rgba(var(--holo-rgb), 0.25);

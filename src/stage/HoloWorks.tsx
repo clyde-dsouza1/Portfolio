@@ -192,7 +192,7 @@ export function HoloWorks({ slug, onSelect }: Props) {
               >
                 <span className="wcard__wire" aria-hidden="true" />
                 <span className="wcard__glyph" aria-hidden="true">
-                  {p.glyph}
+                  ({p.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()})
                 </span>
                 <span className="wcard__tier mono">
                   {TIER_MARK[p.tier]} {tierInfo[p.tier].label}
@@ -256,8 +256,8 @@ function WorkDetail({ project: p, onBack }: { project: Project; onBack: () => vo
       </div>
       <div className="wdetail__grid">
         <div className="wdetail__lead">
-          <span className="wdetail__glyph" aria-hidden="true" title={p.glyphMeaning}>
-            {p.glyph}
+          <span className="wdetail__glyph" aria-hidden="true">
+            ({p.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()})
           </span>
           <h3 id="wdetail-title" className="wdetail__title">
             <span className="sr-only">{p.title}</span>

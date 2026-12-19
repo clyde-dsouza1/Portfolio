@@ -107,9 +107,15 @@ export function arcGeom(f: HandFrame, vw: number, vh: number) {
   const mobile = isMobileWidth(vw);
   // radius from the hand's own reach: just outside the fingertips, never miles away
   const reach = Math.max(60, f.palmY - f.tipY);
-  const ry = clamp(reach * (mobile ? 1.28 : 1.36), 150, vh * 0.62);
-  const rx = clamp(Math.max(f.halfW * 2.1, reach * (mobile ? 1.05 : 1.5)), mobile ? 130 : 280, vw * (mobile ? 0.42 : 0.4));
-  return { cx: f.cx, cy: f.palmY, rx, ry, a0: mobile ? -162 : -168, a1: mobile ? -18 : -12 };
+  const ry = clamp(reach * (mobile ? 1.34 : 1.55), 150, vh * 0.7);
+  const rx = clamp(Math.max(f.halfW * 2.1, reach * (mobile ? 1.08 : 1.7)), mobile ? 130 : 300, vw * (mobile ? 0.43 : 0.42));
+  if (mobile) {
+    // Phones: the hand fills the width, so the arc floats entirely ABOVE the fingertips.
+    const cy = f.tipY - 34;
+    const mry = clamp(cy - 120, 70, 150);
+    return { cx: vw / 2, cy, rx: vw * 0.38, ry: mry, a0: -175, a1: -5 };
+  }
+  return { cx: f.cx, cy: f.palmY, rx, ry, a0: -168, a1: -12 };
 }
 
 /** The hologram's rectangle for a section, given the palm and the hand box. */
