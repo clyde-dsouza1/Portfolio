@@ -187,10 +187,50 @@ function compileTrack(tr: Track): Vec[] {
   return out;
 }
 
-function sampleTrack(tr: Track, snap: Vec, t: number, out: Vec): Vec {
+/** Sine in-out: gentle (peak slope π/2 vs 3 for the cubic), for big wrist turns. */
+const sineInOut = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * t));
+/**
+ * Hover-point blend curve: answers at once (slope 1 at 0, so the turn starts on the same frame
+ * the pointer arrives) and lands softly (slope 0 at 1). Run backwards for the relax, it eases
+ * out of the point gently and hands over to the idle springs.
+ */
+const aimEase = (t: number) => {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const u = 1 - t;
+  return 0.5 * sineInOut(t) + 0.5 * (1 - u * u);
+};
+/** Inverse of aimEase (monotonic; bisection). */
+const aimEaseInv = (v: number) => {
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 18; i++) {
+    const m = (lo + hi) / 2;
+    if (aimEase(m) < v) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+};
+
+/**
+ * Sample a track at time t. `t1` stretches the FIRST segment (live snapshot → key 1) to
+ * that many seconds (later keys shift back by the difference) and eases it with a sine:
+ * leaving a pointing hand needs a real wrist turn, not a 0.16s spin.
+ */
+function sampleTrack(tr: Track, snap: Vec, t: number, out: Vec, t1 = 0): Vec {
   const abs = compileTrack(tr);
   const ks = tr.keys;
   const n = ks.length;
+  const k1 = n > 1 ? ks[1].t : 0;
+  const stretch = t1 > k1 ? t1 - k1 : 0;
+  if (stretch > 0) {
+    if (t < t1) {
+      const u = sineInOut(t / t1);
+      const b = abs[1];
+      for (let c = 0; c < NCH; c++) out[c] = snap[c] + (b[c] - snap[c]) * u;
+      return out;
+    }
+    t -= stretch;
+  }
   if (t >= ks[n - 1].t) {
     out.set(n > 1 ? abs[n - 1] : snap);
     return out;
@@ -261,10 +301,11 @@ function applyProfile(d: Dynamics, p: Profile) {
   };
   switch (p) {
     case 'enter':
-      fingers([0.9, 1.1, 1.0, 0.95, 0.85], 0.8);
-      d.set(PITCH, WY + 1, 0.9, 0.75);
-      d.set(ARM_ROLL, HAND_ROLL + 1, 0.9, 0.8);
-      d.set(SCALE, OY + 1, 0.85, 0.68);
+      // rise in and settle in ~1.1s with one soft overshoot on the lift, fingers unfurl just behind
+      fingers([1.15, 1.35, 1.25, 1.15, 1.05], 0.82);
+      d.set(PITCH, WY + 1, 1.1, 0.8);
+      d.set(ARM_ROLL, HAND_ROLL + 1, 1.1, 0.85);
+      d.set(SCALE, OY + 1, 1.05, 0.74);
       break;
     case 'idle':
       fingers([2.0, 2.4, 2.2, 2.0, 1.8], 0.85);
@@ -273,11 +314,14 @@ function applyProfile(d: Dynamics, p: Profile) {
       d.set(SCALE, OY + 1, 1.6, 0.8);
       break;
     case 'aim':
-      // index leads, the curl cascades out to the pinky
-      fingers([3.0, 4.6, 3.8, 3.2, 2.7], 0.66);
-      d.set(PITCH, WY + 1, 2.4, 0.6);
-      d.set(ARM_ROLL, HAND_ROLL + 1, 2.3, 0.58);
-      d.set(SCALE, OY + 1, 2.6, 0.7);
+      // the pointing TARGET is already eased in (see aimW / the press point ramp), so the
+      // springs only smooth it: well damped, no overshoot spin. The index leads a touch, the
+      // curl cascades out to the pinky; re-aiming between buttons glides on the arm/hand roll.
+      fingers([3.4, 4.4, 3.9, 3.5, 3.1], 0.86);
+      d.set(PITCH, WY + 1, 3.0, 0.92);
+      d.set(YAW, YAW + 1, 2.8, 0.97);
+      d.set(ARM_ROLL, HAND_ROLL + 1, 2.6, 0.86);
+      d.set(SCALE, OY + 1, 2.8, 0.9);
       break;
     case 'track':
       fingers([6.5, 7.5, 7.0, 6.6, 6.2], 0.6);
@@ -348,15 +392,28 @@ export type Frame = {
 };
 
 type Mode = 'enter' | 'idle' | 'aim' | 'press' | 'present' | 'close' | 'gesture';
-type PressSub = 'regather' | 'point' | 'tap' | 'reveal';
+type PressSub = 'point' | 'tap' | 'reveal';
 export type WorldPoint = { x: number; y: number };
 
-const ENTER_DUR = 1.6;
+const ENTER_DUR = 1.4;
 /** Reveal tracks play this much faster than authored. */
 const TRACK_SPEED = 1.15;
-const REGATHER_DUR = 0.24;
 const CLOSE_RESOLVE = 0.46;
 const CLOSE_DONE = 0.62;
+/** Hover pointing: seconds to turn into / relax out of the point (sine eased, on the target). */
+const AIM_IN = 0.46;
+const AIM_OUT = 0.6;
+/** After the pointer leaves a button, hold the point this long: crossing the gap to the
+ * next button re-aims (glides) instead of relaxing and re-turning. */
+const AIM_GRACE = 0.22;
+/** Pointing view, by aim angle: straight up it is the back of the hand (~-162°), so the index
+ * rises from the EDGE of the fist (from a 3/4 view a centred finger can read as the rude one);
+ * toward the sides it opens to a 3/4 view (~-140°) that shows the stepped knuckles. The turn is
+ * eased in (aimEase / sineInOut on the target), so it reads as a forearm turn, not a flip. */
+const POINT_YAW = -162;
+const pointYaw = (phi: number) => POINT_YAW + 22 * smooth01((Math.abs(phi) - 20) / 50);
+/** Open-ness at which the palm counts as open: press() resolves and the hologram starts. */
+const OPEN_RESOLVE = 0.6;
 
 export class HandController {
   private mode: Mode = 'enter';
@@ -364,7 +421,18 @@ export class HandController {
   private modeT = 0;
   private subT = 0;
   private time = 0;
-  private idleT = 0;
+  /** Idle cycle phase 0..1 and breath phase 0..1, advanced at slowly drifting rates. */
+  private idlePhase = 0;
+  private breathPhase = 0;
+  /** Hover pointing blend 0..1 (eased), the grace timer and the last aimed world point. */
+  private aimW = 0;
+  private aimHold = 0;
+  private aimWorld: WorldPoint | null = null;
+  private readonly pointV = vec();
+  /** Press: seconds for the point ramp; reveal: stretched first-segment length + shift. */
+  private pointIn = 0.3;
+  private revealT1 = 0;
+  private revealShift = 0;
 
   private readonly X = vec(); // target
   private readonly snap = vec(); // track snapshot
@@ -375,7 +443,6 @@ export class HandController {
   private readonly fkScene: Scene = createScene();
   private readonly fkPose = clonePose(REST_POSE);
   private readonly pointBase = pack(composePose(REST_POSE, POINT_SHAPE), NEUTRAL_RIG, vec());
-  private readonly closedVec = vec();
   private profile: Profile | null = null;
 
   private readonly frame: Frame = {
@@ -398,6 +465,10 @@ export class HandController {
   private lifeW = 1;
   private gestureRef: Gesture | null = null;
   private jab = 0;
+  /** A jab interrupted by a re-press decays out instead of popping back. */
+  private jabCarry = 0;
+  /** Close track playback rate (slower when closing from a far-turned pose). */
+  private closeRate = 1;
   private openV = 0;
 
   /** Section whose presentation the hand is revealing / holding. */
@@ -407,8 +478,6 @@ export class HandController {
   onLabel?: (label: string) => void;
 
   constructor() {
-    const last = compileTrack(CLOSE_TRACK);
-    this.closedVec.set(last[last.length - 1]);
     // start below the frame with the fingers loosely curled; the springs bring it up
     this.idleTarget(this.X, 0);
     this.tmpV.set(this.X);
@@ -450,6 +519,8 @@ export class HandController {
       if (this.mode !== 'aim') this.setMode('aim');
       this.setLabel('POINT');
     } else if (this.mode === 'aim') {
+      // keep pointing for a beat (the pointer may be crossing to the next button), then relax
+      this.aimHold = AIM_GRACE;
       this.setMode('idle');
       this.setLabel('IDLE');
     }
@@ -458,7 +529,14 @@ export class HandController {
   press(p: { x: number; y: number }, section: StageSection): Promise<void> {
     this.flushPress();
     this.flushClose();
-    const wasOpen = this.mode === 'present' || (this.mode === 'press' && this.sub === 'reveal');
+    // already pointing (hover) → a short settle; otherwise one continuous eased turn from
+    // wherever the hand is (idle, or a presenting palm when switching sections) into the point
+    const pointing = (this.mode === 'aim' || this.mode === 'idle') && this.aimW > 0.9;
+    this.snap.set(this.dyn.y);
+    this.pointIn = pointing ? 0.14 : clamp(0.3 + Math.abs(wrapDeg(this.dyn.y[YAW] - POINT_YAW)) / 620, 0.3, 0.58);
+    this.aimW = 0;
+    this.aimHold = 0;
+    this.jabCarry = this.jab;
     this.pressClient = p;
     this.pressSection = section;
     this.track = STAGE_TRACKS[section];
@@ -466,7 +544,7 @@ export class HandController {
       this.pressResolve = res;
     });
     this.setMode('press');
-    this.sub = wasOpen ? 'regather' : 'point';
+    this.sub = 'point';
     this.subT = 0;
     this.section = null;
     this.setLabel('TAP');
@@ -478,10 +556,27 @@ export class HandController {
     this.flushPress();
     this.flushClose();
     if (this.mode !== 'press' && this.mode !== 'present') return Promise.resolve();
+    this.jabCarry = this.jab;
+    if (this.mode === 'press' && this.sub !== 'reveal' && !this.instant) {
+      // dismissed while still pointing / tapping (nothing projected): "never mind" — relax out
+      // of the point exactly like leaving a button, instead of folding a fist from a point
+      const w = this.pressClient && this.world(this.pressClient);
+      if (w) this.aimWorld = w;
+      this.aimW = this.sub === 'point' ? aimEaseInv(sineInOut(this.subT / this.pointIn)) : 1;
+      this.aimHold = 0;
+      this.section = null;
+      this.toIdleOrAim();
+      return Promise.resolve();
+    }
     const pr = new Promise<void>((res) => {
       this.closeResolve = res;
     });
     this.snap.set(this.dyn.y);
+    // the soft close is authored from an upright presenting palm; a hand turned far from that
+    // (about / home presents, or a mid-reveal turn) gets a proportionally slower close
+    const s = this.snap;
+    const turn = Math.abs(wrapDeg(s[YAW])) + Math.abs(s[PITCH]) * 0.6 + Math.abs(s[HAND_ROLL] + s[ARM_ROLL]) * 0.5;
+    this.closeRate = clamp(1.12 - turn / 300, 0.62, 1);
     this.setMode('close');
     this.section = null;
     this.setLabel('CLOSE');
@@ -546,9 +641,9 @@ export class HandController {
 
   /* ---------- targets ---------- */
 
-  private idleTarget(out: Vec, t: number) {
-    const idle = GESTURES.idle;
-    sampleGesture(idle, (t % idle.duration) / idle.duration, this.tmpPose);
+  /** Idle target at cycle phase `phase` (0..1). */
+  private idleTarget(out: Vec, phase: number) {
+    sampleGesture(GESTURES.idle, phase, this.tmpPose);
     pack(this.tmpPose, NEUTRAL_RIG, out);
     // stage idle: longer, straighter fingers with a little air between them (more elegant
     // silhouette at large glyph sizes than the relaxed rest cascade)
@@ -578,10 +673,10 @@ export class HandController {
     out[OY] = (1 - Math.cos(ar)) * -ELBOW_Y * 0.9 - 0.06;
     // never jab the fingertip into the target: near targets get a slightly smaller hand
     const reach = Math.hypot(tx, ty - 0.1);
-    // the hand turns (thumb first) to show its BACK: a solid rounded fist with a crisp row of
-    // knuckles and the index rising clear of it (the palm side reads as mush: curled fingers
-    // seen end-on)
-    out[YAW] = -164 + clamp(phi, -90, 90) * 0.06;
+    // the hand turns (thumb first) to show its back / a 3/4 back view: a rounded fist with a
+    // crisp row of knuckles and the index rising clear of it (the palm side reads as mush:
+    // curled fingers seen end-on)
+    out[YAW] = pointYaw(phi);
     out[PITCH] = 4;
     out[SCALE] = clamp(reach / 2.85, 0.78, 0.94);
     // the arm lifts while pointing so the bend happens mid-frame, not down at the edge
@@ -633,21 +728,34 @@ export class HandController {
     if (dt > 0.1) dt = 0.1;
     if (dt < 0) dt = 0;
     this.time += dt;
-    this.idleT += dt;
     this.modeT += dt;
     this.subT += dt;
+    // the idle cycle and the breath run at slowly wandering rates (never a metronome), and
+    // each breath is a little deeper or shallower than the last
+    const t = this.time;
+    const idleRate = 1 + 0.2 * Math.sin(t * 0.173 + 0.6) + 0.1 * Math.sin(t * 0.071 + 2.2);
+    this.idlePhase = (this.idlePhase + (dt * idleRate) / GESTURES.idle.duration) % 1;
+    this.breathPhase = (this.breathPhase + (dt * (1 + 0.16 * Math.sin(t * 0.113 + 1.1))) / 4.6) % 1;
     const X = this.X;
     let lifeTarget = 1;
-    this.jab = 0;
+    this.jabCarry *= Math.exp(-dt * 22);
+    if (Math.abs(this.jabCarry) < 1e-3) this.jabCarry = 0;
+    this.jab = this.jabCarry;
+    if (this.instant) this.aimW = this.aimClient && this.mode === 'aim' ? 1 : 0;
 
     switch (this.mode) {
       case 'enter':
       case 'idle': {
-        this.idleTarget(X, this.idleT);
-        if (this.mode === 'enter') {
-          this.setProfile('enter');
-          if (this.modeT > ENTER_DUR) this.setMode('idle');
-        } else this.setProfile('idle');
+        this.idleTarget(X, this.idlePhase);
+        if (this.mode === 'enter' && this.modeT > ENTER_DUR) this.setMode('idle');
+        if (this.aimW > 0) {
+          // relaxing out of a point: hold for the grace beat, then ease the turn back
+          if (this.aimHold > 0) this.aimHold -= dt;
+          else this.aimW = Math.max(0, this.aimW - dt / AIM_OUT);
+          lifeTarget = 0.06 + 0.94 * (1 - this.aimW);
+          this.blendPoint(X);
+          this.setProfile('aim');
+        } else this.setProfile(this.mode === 'enter' ? 'enter' : 'idle');
         break;
       }
       case 'aim': {
@@ -655,28 +763,32 @@ export class HandController {
         lifeTarget = 0.06;
         const w = this.aimClient && this.world(this.aimClient);
         if (w) {
+          this.aimWorld = w;
           this.solvePhi(w.x, w.y, this.instant ? 8 : 3);
-          this.pointTarget(this.phi, w.x, w.y, X);
         }
+        this.aimHold = 0;
+        this.aimW = Math.min(1, this.aimW + dt / AIM_IN);
+        this.idleTarget(X, this.idlePhase);
+        this.blendPoint(X);
         break;
       }
       case 'press': {
         lifeTarget = 0;
         const w = this.pressClient && this.world(this.pressClient);
-        if (this.sub === 'regather') {
-          this.setProfile('track');
-          X.set(this.closedVec);
-          if (this.subT >= REGATHER_DUR) { this.sub = 'point'; this.subT = 0; }
-        }
         if (this.sub === 'point') {
+          // one eased move from the snapshot (idle / hover point / presenting palm) into the point
           this.setProfile('aim');
           if (w) {
             this.solvePhi(w.x, w.y, 3);
-            this.pointTarget(this.phi, w.x, w.y, X);
-          }
+            this.pointTarget(this.phi, w.x, w.y, this.pointV);
+          } else this.pointV.set(this.snap);
+          const u = sineInOut(this.subT / this.pointIn);
+          for (let c = 0; c < NCH; c++) X[c] = this.snap[c] + (this.pointV[c] - this.snap[c]) * u;
           const y = this.dyn.y;
-          const err = Math.abs(y[HAND_ROLL] - X[HAND_ROLL]) + Math.abs(y[ARM_ROLL] - X[ARM_ROLL]) + Math.abs(y[4 + 1] - X[4 + 1]) * 0.3 + Math.abs(y[8 + 1] - X[8 + 1]) * 0.2;
-          if ((this.subT > 0.14 && err < 8) || this.subT > 0.5) { this.sub = 'tap'; this.subT = 0; }
+          const err =
+            Math.abs(y[HAND_ROLL] - X[HAND_ROLL]) + Math.abs(y[ARM_ROLL] - X[ARM_ROLL]) + Math.abs(y[YAW] - X[YAW]) * 0.3 +
+            Math.abs(y[4 + 1] - X[4 + 1]) * 0.3 + Math.abs(y[8 + 1] - X[8 + 1]) * 0.2;
+          if (this.subT >= this.pointIn && (err < 9 || this.subT > this.pointIn + 0.28)) { this.sub = 'tap'; this.subT = 0; }
         }
         if (this.sub === 'tap') {
           this.setProfile('aim');
@@ -684,20 +796,31 @@ export class HandController {
             this.solvePhi(w.x, w.y, 2);
             this.pointTarget(this.phi, w.x, w.y, X);
           }
-          this.jab = jabAt(this.subT);
+          this.jab = jabAt(this.subT) + this.jabCarry;
           if (this.subT >= TAP_DUR) {
             this.sub = 'reveal';
             this.subT = 0;
             this.snap.set(this.dyn.y);
             this.section = this.pressSection;
-            if (this.track) this.setLabel(this.track.label);
+            if (this.track) {
+              this.setLabel(this.track.label);
+              // the first move out of the point is a real wrist turn: give it time in
+              // proportion to how far the hand has to turn and swing (sine eased)
+              const k = compileTrack(this.track)[1] ?? this.snap;
+              const s = this.snap;
+              const dYaw = Math.abs(wrapDeg(s[YAW] - k[YAW]));
+              const dRoll = Math.abs(s[HAND_ROLL] + s[ARM_ROLL] - k[HAND_ROLL] - k[ARM_ROLL]);
+              const k1 = this.track.keys[1]?.t ?? 0;
+              this.revealT1 = Math.max(k1, Math.min(0.48, dYaw / 430 + dRoll / 650));
+              this.revealShift = this.revealT1 - k1;
+            }
           }
         }
         if (this.sub === 'reveal' && this.track) {
           this.setProfile('track');
           const tt = this.subT * TRACK_SPEED;
-          sampleTrack(this.track, this.snap, tt, X);
-          if (tt >= trackEnd(this.track) + 0.06) {
+          sampleTrack(this.track, this.snap, tt, X, this.revealT1);
+          if (tt - this.revealShift >= trackEnd(this.track) + 0.06) {
             this.setMode('present');
             this.flushPress();
           }
@@ -716,9 +839,10 @@ export class HandController {
       case 'close': {
         this.setProfile('track');
         lifeTarget = 0.3;
-        sampleTrack(CLOSE_TRACK, this.snap, this.modeT, X);
-        if (this.modeT >= CLOSE_RESOLVE) this.flushClose();
-        if (this.modeT >= CLOSE_DONE) this.toIdleOrAim();
+        const ct = this.modeT * this.closeRate;
+        sampleTrack(CLOSE_TRACK, this.snap, ct, X);
+        if (ct >= CLOSE_RESOLVE) this.flushClose();
+        if (ct >= CLOSE_DONE) this.toIdleOrAim();
         break;
       }
       case 'gesture': {
@@ -743,13 +867,26 @@ export class HandController {
     }
 
     // presentation weight (drives anchor().open)
+    const revealing = this.mode === 'press' && this.sub === 'reveal' && !!this.track;
     const openT =
-      this.mode === 'present' || (this.mode === 'press' && this.sub === 'reveal' && this.track && this.subT * TRACK_SPEED >= this.track.openAt) ? 1 : 0;
+      this.mode === 'present' || (revealing && this.subT * TRACK_SPEED - this.revealShift >= this.track!.openAt) ? 1 : 0;
     this.presentW = this.instant ? openT : this.presentW + (openT - this.presentW) * Math.min(1, dt * 7);
     this.lifeW += (lifeTarget - this.lifeW) * Math.min(1, dt * 2.5);
     this.updateOpen();
+    // the palm is open: press() resolves now, so the hologram starts exactly as it opens
+    // (the pose keeps settling into its presentation underneath)
+    if (revealing && this.openV >= OPEN_RESOLVE) this.flushPress();
     this.emit();
     return this.frame;
+  }
+
+  /** X ← lerp(X, pointing target at the last aimed point, eased aimW). */
+  private blendPoint(X: Vec) {
+    const w = this.aimWorld;
+    if (!w || this.aimW <= 0) return;
+    this.pointTarget(this.phi, w.x, w.y, this.pointV);
+    const u = aimEase(this.aimW);
+    for (let c = 0; c < NCH; c++) X[c] += (this.pointV[c] - X[c]) * u;
   }
 
   private updateOpen() {
@@ -789,24 +926,29 @@ export class HandController {
     if (this.instant) return;
     const t = this.time;
     const L = this.lifeW;
-    // tremor + breathing: always a little (keeps it alive), scaled by mode
-    const micro = 0.25 + 0.75 * Math.min(1, L * 3);
+    // finger life: slow, small, independent drift per finger (no fast tremor: at glyph
+    // resolution a fast sub-degree jitter only reads as edge glyphs shimmering)
+    const micro = 0.2 + 0.8 * Math.min(1, L * 3);
     for (let i = 0; i < 5; i++) {
       const f = p[FK[i]];
-      const n = wobble(t * 1.3, i + 1) * 1.3 * micro;
+      const n = wobble(t * 0.45, i + 1) * 1.6 * micro;
       f.curl[0] += n;
-      f.curl[1] += n * 0.8 + wobble(t * 2.1, i + 7) * 0.4 * micro;
+      f.curl[1] += n * 0.8 + wobble(t * 0.62, i + 7) * 0.5 * micro;
       f.curl[2] += n * 0.6;
-      f.spread += wobble(t * 0.9, i + 13) * 0.7 * micro;
+      f.spread += wobble(t * 0.33, i + 13) * 0.8 * micro;
     }
-    const breath = Math.sin(t * ((Math.PI * 2) / 4.2));
-    p.wrist.y += breath * (0.004 + 0.012 * L);
-    p.wrist.pitch += breath * (0.3 + 1.1 * L);
-    // slow drift "here and there" (idle only, fades out when busy)
-    p.wrist.roll += L * (4.5 * Math.sin(t * 0.67) + 1.6 * Math.sin(t * 0.29 + 1.3));
-    p.wrist.yaw += L * (10 * Math.sin(t * 0.47 + 0.7) + 3.5 * Math.sin(t * 0.19));
-    p.wrist.x += L * (0.045 * Math.sin(t * 0.53 + 2.1) + 0.018 * Math.sin(t * 0.23));
-    p.wrist.y += L * 0.022 * Math.sin(t * 0.41 + 0.4);
-    p.wrist.pitch += L * 2.6 * Math.sin(t * 0.37 + 1.9);
+    // breathing: a wandering period (see breathPhase) and depth, asymmetric (slow exhale)
+    const bp = this.breathPhase;
+    const breath = Math.sin(Math.PI * 2 * (bp + 0.08 * Math.sin(Math.PI * 2 * bp)));
+    const depth = 0.8 + 0.2 * Math.sin(t * 0.09 + 0.3) + 0.12 * Math.sin(t * 0.037);
+    p.wrist.y += breath * depth * (0.004 + 0.012 * L);
+    p.wrist.pitch += breath * depth * (0.3 + 1.1 * L);
+    // slow drift "here and there" (idle only, fades out when busy); incommensurate rates so
+    // the combined path never visibly loops
+    p.wrist.roll += L * (3.6 * Math.sin(t * 0.61) + 1.6 * Math.sin(t * 0.267 + 1.3) + 0.8 * Math.sin(t * 0.113 + 4));
+    p.wrist.yaw += L * (7 * Math.sin(t * 0.43 + 0.7) + 3.5 * Math.sin(t * 0.181) + 2 * Math.sin(t * 0.077 + 2.4));
+    p.wrist.x += L * (0.04 * Math.sin(t * 0.53 + 2.1) + 0.018 * Math.sin(t * 0.229));
+    p.wrist.y += L * 0.02 * Math.sin(t * 0.41 + 0.4);
+    p.wrist.pitch += L * 2.4 * Math.sin(t * 0.37 + 1.9);
   }
 }

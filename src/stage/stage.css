@@ -60,16 +60,17 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  transition: filter 0.6s ease, transform 0.8s var(--out);
+  /* stepping back starts as the reveal begins and lands before the palm opens (~0.7s later) */
+  transition: filter 0.6s ease, transform 0.68s cubic-bezier(0.33, 0, 0.2, 1);
   will-change: transform;
 }
 /* each section presents from its own spot: home steps right (card on its left), about steps
    left (dossier on its right), works/skills sink a little so the hologram floats over the palm */
-.stage:not([data-phase='idle'])[data-section='home'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(60px, 14vw, 300px); }
-.stage:not([data-phase='idle'])[data-section='about'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(-300px, -14vw, -60px); }
-.stage:not([data-phase='idle'])[data-section='works'] .stage__hand { --hand-s: var(--hs-works, 0.78); }
-.stage:not([data-phase='idle'])[data-section='skills'] .stage__hand { --hand-s: var(--hs-skills, 0.74); }
-.stage:not([data-phase='idle'])[data-section='contact'] .stage__hand { --hand-s: var(--hs-contact, 0.84); }
+.stage[data-hand='home'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(60px, 14vw, 300px); }
+.stage[data-hand='about'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(-300px, -14vw, -60px); }
+.stage[data-hand='works'] .stage__hand { --hand-s: var(--hs-works, 0.78); }
+.stage[data-hand='skills'] .stage__hand { --hand-s: var(--hs-skills, 0.74); }
+.stage[data-hand='contact'] .stage__hand { --hand-s: var(--hs-contact, 0.84); }
 .stage__hand .ahand {
   --ahand-bg: transparent;
   --ahand-fg: #eef3f5;
@@ -89,7 +90,14 @@
   max-width: none;
   pointer-events: none;
   overflow: visible;
-  animation: guide-in 0.9s var(--out) both;
+}
+/* the arc draws itself from the left end to the right, in step with the buttons unfolding */
+.orbit-guide__reveal {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 40;
+  stroke-dasharray: 1 1;
+  animation: guide-draw 0.8s cubic-bezier(0.45, 0, 0.25, 1) both;
 }
 .orbit-guide path {
   fill: none;
@@ -110,9 +118,9 @@
 @keyframes guide-march {
   to { stroke-dashoffset: -180; }
 }
-@keyframes guide-in {
-  from { opacity: 0; clip-path: circle(0% at 50% 80%); }
-  to { opacity: 1; clip-path: circle(120% at 50% 80%); }
+@keyframes guide-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 
 /* ---------------- orbit buttons ---------------- */
@@ -199,6 +207,17 @@
 }
 .orbit__btn:active .orbit__key {
   transform: scale(0.9);
+}
+/* first load: each button slides out of its neighbour's slot along the arc, in sequence */
+.orbit.is-unfolding .orbit__btn {
+  transition: color 0.2s;
+  animation: orbit-unfold 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(80ms + var(--i) * 95ms);
+}
+@keyframes orbit-unfold {
+  from { translate: var(--fx, 0) var(--fy, 0); scale: 0.55; opacity: 0; filter: blur(2px); }
+  60% { opacity: 1; filter: none; }
+  to { translate: 0 0; scale: 1; opacity: 1; }
 }
 @keyframes orbit-bob {
   50% { transform: translateY(-4px); }
@@ -323,15 +342,19 @@
 }
 
 /* ---------------- 404, on stage ---------------- */
+/* Centred above the hand; the buttons are docked in the top row while it shows. */
 .stage__lost {
   position: absolute;
   left: 50%;
-  top: 11vh;
+  top: 9vh;
   z-index: var(--z-holo);
   transform: translateX(-50%);
   text-align: center;
   color: var(--holo);
 }
+.stage.is-mobile .stage__lost { top: 132px; width: 92vw; }
+.stage.is-mobile .stage__lost-art { font-size: 7px; }
+.stage__lost-art { font-size: 7px; }
 .stage__lost-art {
   display: inline-block;
   font-size: clamp(9px, 1.5vw, 16px);
@@ -361,7 +384,7 @@
   --hand-h: min(50vh, 120vw);
   --hand-w: min(100vw, calc(var(--hand-h) * 0.86));
 }
-.stage.is-mobile:not([data-phase='idle']) .stage__hand {
+.stage.is-mobile:not([data-hand='none']) .stage__hand {
   --hand-s: var(--hs-all, 0.7);
   --hand-tx: 0px;
 }
@@ -384,21 +407,23 @@
 .stage.is-mobile .stage__id {
   top: 16px;
 }
+/* phones: the wrist runs off the bottom edge, centre; the status line (and the notices, see
+   type.css) would sit on it, so the status line is dropped (it is decorative, aria-hidden) */
 .stage.is-mobile.is-docked .stage__id,
 .stage.is-mobile .stage__hint,
-.stage.is-mobile[data-phase='open'] .stage__status {
+.stage.is-mobile .stage__status {
   display: none;
+}
+.stage.is-mobile .stage__foot {
+  justify-content: flex-end;
 }
 .stage.is-mobile .stage__foot {
   bottom: 8px;
 }
-.stage.is-mobile .stage__status {
-  font-size: 11px;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .stage__bg,
-  .orbit-guide,
+  .orbit-guide__reveal,
   .orbit-guide__arc,
   .orbit__label,
   .stage__hint {
@@ -406,5 +431,9 @@
   }
   .orbit__btn {
     transition: color 0.2s;
+  }
+  /* the hand jumps to its presenting spot (the hologram is placed from it on the next frame) */
+  .stage__hand {
+    transition: filter 0.2s ease;
   }
 }

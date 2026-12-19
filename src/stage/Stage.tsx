@@ -5,7 +5,7 @@ import { site } from '../data/site';
 import { fx } from '../fx/fx';
 import { AsciiHand } from '../hand/AsciiHand';
 import { handBus, type Point, type StageSection } from '../hand/bus';
-import { sleep, useReducedMotion } from '../lib/motion';
+import { nextPaint, prefersReducedMotion, sleep, useReducedMotion } from '../lib/motion';
 import { notify } from '../type/NoticeToast';
 import { roundText } from '../type/roundFont';
 import { Beam } from './Beam';
@@ -47,6 +47,11 @@ const NOTICE: Partial<Record<StageSection, string>> = {
 
 type Phase = 'idle' | 'pressing' | 'open' | 'closing';
 
+/** First load: measure the risen hand after this long, then unfold the buttons over UNFOLD_MS. */
+const INTRO_SETTLE_MS = 850;
+const UNFOLD_MS = 820;
+const HOME_AT_MS = 480;
+
 const centerOf = (el: HTMLElement): Point => {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -84,6 +89,11 @@ export function Stage() {
   const [pending, setPending] = useState<StageSection | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [docked, setDocked] = useState(false);
+  /** Which section's presenting spot the hand has stepped back to (CSS transform), if any.
+   * Set when the tap lands and the reveal begins, cleared once the panel has collapsed. */
+  const [handPose, setHandPose] = useState<StageSection | null>(null);
+  /** First load: wait (hand rising) → unfold (buttons along the arc) → done. */
+  const [intro, setIntro] = useState<'wait' | 'unfold' | 'done'>(() => (prefersReducedMotion() ? 'done' : 'wait'));
   const [layout, setLayout] = useState<HoloLayout | null>(null);
   const [origin, setOrigin] = useState<Point>({ x: 0, y: 0 });
   const [announce, setAnnounce] = useState('');
@@ -111,19 +121,85 @@ export function Stage() {
     };
   }, []);
 
-  const placeFor = useCallback((section: StageSection) => {
+  const measure = useCallback((section: StageSection) => {
     const el = handRef.current;
     if (!el) return null;
     const hand = el.getBoundingClientRect();
     const a = readAnchor(handBus.anchor(), el)!;
-    setOrigin({ x: a.x, y: a.y });
-    return holoLayout(section, window.innerWidth, window.innerHeight, hand, a, { detail: section === 'works' && !!st.current.validSlug });
+    const L = holoLayout(section, window.innerWidth, window.innerHeight, hand, a, { detail: section === 'works' && !!st.current.validSlug });
+    return { L, o: { x: a.x, y: a.y } };
   }, []);
+  const placeFor = useCallback(
+    (section: StageSection) => {
+      const m = measure(section);
+      if (!m) return null;
+      setOrigin(m.o);
+      return m.L;
+    },
+    [measure],
+  );
+
+  /**
+   * The hologram starts the moment the palm opens, while the pose is still settling into its
+   * presentation: for that settle it rides on the live palm (written straight to the panel's
+   * style each frame, no transition), then React takes the final placement over. So it
+   * materialises ON its anchor and never slides to catch up afterwards.
+   */
+  const followPalm = useCallback(
+    (section: StageSection, id: number, ms: number) => {
+      const t0 = performance.now();
+      let el: HTMLDivElement | null = null;
+      let prev: NonNullable<ReturnType<typeof measure>> | null = null;
+      const done = (last: ReturnType<typeof measure>) => {
+        el?.classList.remove('is-following');
+        // hand over the true final placement (the panel's own transition covers the last px)
+        const m = measure(section) ?? last;
+        if (m) {
+          setLayout(m.L);
+          setOrigin(m.o);
+        }
+      };
+      const step = () => {
+        const c = st.current;
+        if (id !== op.current || c.active !== section || c.phase !== 'open') {
+          el?.classList.remove('is-following');
+          return;
+        }
+        el = panelRef.current;
+        const m = measure(section);
+        if (el && m) {
+          el.classList.add('is-following');
+          // light low-pass (~50ms): the fingers' snap-open overshoot shouldn't shake the panel
+          if (prev) {
+            const k = 0.32;
+            const mix = (a: number, b: number) => a + (b - a) * k;
+            m.L = { ...m.L, left: mix(prev.L.left, m.L.left), top: mix(prev.L.top, m.L.top), width: mix(prev.L.width, m.L.width), height: mix(prev.L.height, m.L.height) };
+            m.o = { x: mix(prev.o.x, m.o.x), y: mix(prev.o.y, m.o.y) };
+          }
+          prev = m;
+          const { L, o } = m;
+          el.style.left = `${L.left}px`;
+          el.style.top = `${L.top}px`;
+          el.style.width = `${L.width}px`;
+          el.style.height = `${L.height}px`;
+          el.style.setProperty('--ox', `${o.x - L.left}px`);
+          el.style.setProperty('--oy', `${o.y - L.top}px`);
+        }
+        if (performance.now() - t0 < ms) requestAnimationFrame(step);
+        else done(m);
+      };
+      requestAnimationFrame(step);
+    },
+    [measure],
+  );
 
   /* ---- open / close ---- */
   const open = useCallback(
     async (section: StageSection) => {
       touched.current = true;
+      // a key pressed while the hand is still rising skips the unfold (buttons go straight to
+      // the docked row); once unfolding, let it finish
+      setIntro((v) => (v === 'wait' ? 'done' : v));
       const s = st.current;
       if (s.active === section && s.phase === 'open') {
         panelRef.current?.querySelector<HTMLElement>('.holo__body')?.focus();
@@ -145,28 +221,41 @@ export function Stage() {
       setAnnounce(`Opening ${byId[section].label}.`);
       const pt = btn ? centerOf(btn) : { x: window.innerWidth / 2, y: 80 };
       fx.burst(pt.x, pt.y, { count: 20 });
-      // the buttons get out of the way once the double tap has landed, before the palm opens
-      const dockT = window.setTimeout(() => {
-        if (id === op.current) setDocked(true);
-      }, reduced ? 0 : 640);
-      const t0 = performance.now();
+      // the double tap has landed and the reveal begins (the engine reports the section from
+      // that moment): the buttons get out of the way and the hand steps back to its spot
+      // while it turns and opens, never while it is still reaching for the button
+      let watch = 0;
+      const reveal = () => {
+        if (id !== op.current) return;
+        if (handBus.anchor()?.section === section) {
+          setDocked(true);
+          setHandPose(section);
+          return;
+        }
+        watch = requestAnimationFrame(reveal);
+      };
+      watch = requestAnimationFrame(reveal);
+      // resolves the moment the palm opens
       await Promise.race([handBus.press(pt, section), sleep(4500)]);
-      // let the hand finish stepping back (CSS size transition) before placing the hologram
-      const rest = (reduced ? 0 : 820) - (performance.now() - t0);
-      if (rest > 0) await sleep(rest);
-      window.clearTimeout(dockT);
+      cancelAnimationFrame(watch);
+      if (id !== op.current) return;
+      setDocked(true);
+      setHandPose(section);
+      // reduced motion: the press resolved at once and the hand jumps to its presenting spot
+      // with this render; measure the palm after that has landed
+      if (reduced) await nextPaint();
       if (id !== op.current) return;
       const L = placeFor(section);
       setLayout(L);
       setActive(section);
       setPending(null);
       setPhase('open');
-      setDocked(true);
+      if (!reduced) followPalm(section, id, 760);
       setAnnounce(`${byId[section].label} hologram open. Press Escape to close.`);
       const n = NOTICE[section];
       if (n) window.setTimeout(() => notify(section, n), 1400);
     },
-    [COLLAPSE_MS, navigate, placeFor, reduced],
+    [COLLAPSE_MS, navigate, placeFor, followPalm, reduced],
   );
 
   const close = useCallback(async () => {
@@ -176,15 +265,19 @@ export function Stage() {
     setPhase('closing');
     setPending(null);
     setAnnounce('Hologram closed.');
-    await sleep(COLLAPSE_MS);
+    // nothing projected yet (Esc mid-press): no panel to fold away, the hand closes at once
+    if (s.active) await sleep(COLLAPSE_MS);
     if (id !== op.current) return;
     setActive(null);
     setLayout(null);
     if (s.validSlug) navigate('/');
+    // the panel is back in the palm: the fingers curl, the hand steps forward again and the
+    // buttons fold back onto the arc, together
+    setHandPose(null);
+    setDocked(false);
     await Promise.race([handBus.close(), sleep(2500)]);
     if (id !== op.current) return;
     setPhase('idle');
-    setDocked(false);
     // hand focus back to the button that opened it (keyboard users), without making the hand point at it
     window.setTimeout(() => {
       quietFocus.current = true;
@@ -205,16 +298,29 @@ export function Stage() {
   useEffect(() => {
     if (location.pathname !== '/') return;
     const t1 = window.setTimeout(() => notify('arrive', site.notices.arrive), 2600);
-    const t2 = window.setTimeout(() => {
-      if (!touched.current && op.current === 0) open('home');
-    }, reduced ? 300 : 1300);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-    // first mount only
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => window.clearTimeout(t1);
   }, []);
+
+  /* ---- intro: the hand rises, the buttons unfold along the arc, then it presents the name ---- */
+  useEffect(() => {
+    const first = () => {
+      if (location.pathname === '/' && !touched.current && op.current === 0) open('home');
+    };
+    if (intro === 'unfold') {
+      // the hand starts turning toward Home while the last buttons are still landing
+      const t1 = window.setTimeout(first, HOME_AT_MS);
+      const t2 = window.setTimeout(() => setIntro('done'), UNFOLD_MS);
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+      };
+    }
+    if (intro === 'done' && reduced) {
+      const t = window.setTimeout(first, 300);
+      return () => window.clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intro]);
 
   useEffect(() => {
     if (notFound) {
@@ -281,13 +387,18 @@ export function Stage() {
         o && Math.abs(o.cx - f.cx) < 18 && Math.abs(o.palmY - f.palmY) < 18 && Math.abs(o.tipY - f.tipY) < 18 ? o : f,
       );
     };
-    // the hand needs a moment to settle back into its idle pose before it is measured
-    if (!frame) sample(false);
+    // the hand needs a moment to settle (rise-in, or back into its idle pose) before it is
+    // measured. First load: buttons appear only once the real, settled hand is measured, so
+    // they unfold straight into their slots (never from the centre, never re-placed)
     let iv = 0;
-    const t0 = window.setTimeout(() => {
-      sample();
-      iv = window.setInterval(sample, 500);
-    }, 1300);
+    const t0 = window.setTimeout(
+      () => {
+        sample();
+        if (!frame) setIntro((v) => (v === 'wait' ? 'unfold' : v));
+        iv = window.setInterval(sample, 500);
+      },
+      frame ? 1300 : reduced ? 0 : INTRO_SETTLE_MS,
+    );
     return () => {
       window.clearTimeout(t0);
       window.clearInterval(iv);
@@ -296,16 +407,23 @@ export function Stage() {
   }, [phase, docked, handRect]);
 
   /* ---- docked row: measure real button widths so the row packs tight to the right ---- */
+  // On the 404 the death message owns the space above the hand, so the buttons dock too.
+  const rowDocked = docked || (notFound && !active);
   const [dockW, setDockW] = useState<number[] | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!docked) return;
+    if (!rowDocked) return;
     const ws = SECTIONS.map((s) => btnRefs.current[s.id]?.offsetWidth ?? 0);
     setDockW((o) => (o && o.every((w, i) => w === ws[i]) ? o : ws));
-  }, [docked, vp.w]);
+  }, [rowDocked, vp.w]);
 
   const positions = useMemo(
-    () => (frame ? orbitPositions(SECTIONS.length, frame, vp.w, vp.h, docked, dockW) : null),
-    [frame, vp.w, vp.h, docked, dockW],
+    () => {
+      // docked before the hand was ever measured (a key pressed during the intro): the row
+      // doesn't depend on the hand, so place it from the box estimate
+      const f = frame ?? (rowDocked && handRect ? handFrame(null, handRect) : null);
+      return f ? orbitPositions(SECTIONS.length, f, vp.w, vp.h, rowDocked, dockW) : null;
+    },
+    [frame, vp.w, vp.h, rowDocked, dockW, handRect],
   );
 
   const status =
@@ -336,13 +454,25 @@ export function Stage() {
   }, [frame, vp.h, mobile]);
 
   const sec = active ? byId[active] : null;
-  const showHint = phase === 'idle' && !docked && !notFound;
+  const showHint = phase === 'idle' && !docked && !notFound && intro === 'done';
+  // unfold: each button slides out from its neighbour's slot (the first from the arc's start)
+  const unfoldFrom = useMemo(() => {
+    if (!positions || !frame || intro !== 'unfold') return null;
+    const g = arcGeom(frame, vp.w, vp.h);
+    const a0 = ((g.a0 - 8) * Math.PI) / 180;
+    const start = { x: g.cx + Math.cos(a0) * g.rx, y: g.cy + Math.sin(a0) * g.ry };
+    return positions.map((p, i) => {
+      const q = i === 0 ? start : positions[i - 1];
+      return { x: (q.x - p.x) * 0.85, y: (q.y - p.y) * 0.85 };
+    });
+  }, [positions, frame, intro, vp.w, vp.h]);
 
   return (
     <div
-      className={`stage ${docked ? 'is-docked' : ''} ${mobile ? 'is-mobile' : ''}`}
+      className={`stage ${rowDocked ? 'is-docked' : ''} ${mobile ? 'is-mobile' : ''}`}
       data-phase={phase}
       data-section={active ?? pending ?? 'none'}
+      data-hand={handPose ?? 'none'}
       style={handVars as CSSProperties}
       onPointerDown={(e) => {
         const t = e.target as HTMLElement;
@@ -402,11 +532,12 @@ export function Stage() {
         </Hologram>
       )}
 
-      {frame && !docked && <OrbitGuide frame={frame} vw={vp.w} vh={vp.h} />}
+      {frame && !rowDocked && intro !== 'wait' && <OrbitGuide frame={frame} vw={vp.w} vh={vp.h} />}
 
-      <nav className="orbit" aria-label="Sections">
+      <nav className={`orbit ${intro === 'unfold' ? 'is-unfolding' : ''}`} aria-label="Sections">
         {SECTIONS.map((s, i) => {
-          const p = positions?.[i];
+          const p = intro === 'wait' && !rowDocked ? undefined : positions?.[i];
+          const u = unfoldFrom?.[i];
           const isOn = active === s.id || pending === s.id;
           return (
             <button
@@ -421,6 +552,8 @@ export function Stage() {
                   '--x': `${p?.x ?? vp.w / 2}px`,
                   '--y': `${p?.y ?? vp.h / 2}px`,
                   '--i': i,
+                  '--fx': u ? `${u.x.toFixed(1)}px` : undefined,
+                  '--fy': u ? `${u.y.toFixed(1)}px` : undefined,
                   visibility: p ? undefined : 'hidden',
                 } as CSSProperties
               }
@@ -487,8 +620,16 @@ function OrbitGuide({ frame, vw, vh }: { frame: HandFrame; vw: number; vh: numbe
   const d = `M ${pt(g.a0 - pad)} A ${g.rx.toFixed(1)} ${g.ry.toFixed(1)} 0 0 1 ${pt(g.a1 + pad)}`;
   return (
     <svg className="orbit-guide" viewBox={`0 0 ${vw} ${vh}`} width={vw} height={vh} aria-hidden="true">
-      <path className="orbit-guide__arc" d={d} pathLength={1000} />
-      <path className="orbit-guide__inner" d={d} transform={`translate(${g.cx} ${g.cy}) scale(0.84) translate(${-g.cx} ${-g.cy})`} />
+      <defs>
+        <mask id="orbit-guide-draw" maskUnits="userSpaceOnUse" x="0" y="0" width={vw} height={vh}>
+          <path className="orbit-guide__reveal" d={d} pathLength={1} />
+          <path className="orbit-guide__reveal" d={d} pathLength={1} transform={`translate(${g.cx} ${g.cy}) scale(0.84) translate(${-g.cx} ${-g.cy})`} />
+        </mask>
+      </defs>
+      <g mask="url(#orbit-guide-draw)">
+        <path className="orbit-guide__arc" d={d} pathLength={1000} />
+        <path className="orbit-guide__inner" d={d} transform={`translate(${g.cx} ${g.cy}) scale(0.84) translate(${-g.cx} ${-g.cy})`} />
+      </g>
     </svg>
   );
 }

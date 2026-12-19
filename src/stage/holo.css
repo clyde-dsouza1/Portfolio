@@ -19,6 +19,10 @@
     0 0 10px rgba(var(--holo-rgb), 0.28);
 }
 
+.holo.is-following {
+  transition: none;
+}
+
 .holo__frame {
   position: absolute;
   inset: 0;

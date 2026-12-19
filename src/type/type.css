@@ -92,15 +92,21 @@
 }
 
 @media (max-width: 767px) {
+  /* phones: the hand fills the bottom of the screen, so a notice down there sits on the wrist.
+     It drops in at the top instead, just under the docked button row (it is transient and
+     ignores the pointer, so briefly overlapping a hologram's title bar is harmless). */
   .notice-host {
     left: 10px;
     right: 10px;
-    bottom: 6px;
+    top: calc(52px + env(safe-area-inset-top));
+    bottom: auto;
     max-width: none;
   }
   .notice {
-    padding: 4px 8px;
-    border-radius: 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--holo-line);
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
   }
   .notice__body {
     font-size: 11px;
