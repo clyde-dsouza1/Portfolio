@@ -2,12 +2,12 @@ import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { BoilFilter } from './fx/BoilFilter';
 import { FxLayer } from './fx/FxLayer';
 import { useReducedMotion } from './lib/motion';
 import { jumpTo, ScrollTrigger, startSmoothScroll, stopSmoothScroll } from './lib/scroll';
 import { NoticeToast } from './type/NoticeToast';
 import { AmbientPlayer } from './ui/AmbientPlayer';
+import { HandDock } from './ui/HandDock';
 import { Nav } from './ui/Nav';
 import { Home } from './pages/Home';
 
@@ -47,7 +47,6 @@ export function App() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <BoilFilter />
       <SmoothScroll />
       <ScrollManager />
       <Nav />
@@ -60,6 +59,7 @@ export function App() {
           </Routes>
         </Suspense>
       </main>
+      <HandDock />
       <NoticeToast />
       <AmbientPlayer />
       <FxLayer />

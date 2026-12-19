@@ -1,43 +1,88 @@
 :root {
-  /* palette — ink does the heavy lifting, crimson is the panel colour, jade stays rare */
-  --crimson: #d1202f;
-  --crimson-deep: #a5141f;
-  --ink: #141210;
-  --ink-soft: #2a2622;
-  --paper: #efe8da;
-  --paper-dim: #e2d9c6;
-  --jade: #0b8a4e;
-  --splash: #f2b705;
+  /*
+   * Strict monochrome, Bad Apple-style: black, phosphor grey, light grey.
+   * Fixed ends of the scale (never re-scoped):
+   */
+  --black: #0b0b0b;
+  --light: #d9d9d9;
+
+  /*
+   * Scoped roles. Dark field by default; `.field-light` flips them for
+   * figure/ground inversion, so every component reads the right colours.
+   */
+  --bg: var(--black);
+  --bg-2: #151515; /* raised panels */
+  --bg-3: #222222; /* hover rows */
+  --fg: #c9c9c9; /* phosphor grey: 11.6:1 on black */
+  --fg-hi: #ececec;
+  --dim: #6e6e6e; /* decorative glyphs + large text only (3.9:1) */
+  --dim-text: #8f8f8f; /* small dim text that must stay AA (5.9:1) */
+  --drift: rgba(201, 201, 201, 0.13); /* ambient silhouettes: barely there */
+
+  /* legacy aliases so older rules keep resolving */
+  --ink: var(--black);
+  --paper: var(--light);
 
   /* type */
-  --f-body: 'Inter Variable', system-ui, sans-serif;
-  --f-sans: 'Anton', 'Impact', sans-serif;
-  --f-block: 'Archivo Black', 'Arial Black', sans-serif;
-  --f-cond: 'Bebas Neue', 'Anton', sans-serif;
-  --f-serif: 'Shippori Mincho B1', 'Noto Serif TC', serif;
-  --f-cjk: 'Noto Serif TC', 'Shippori Mincho B1', serif;
+  --f-display: 'VT323', 'Courier New', monospace;
+  --f-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --f-body: var(--f-mono);
+  --f-sans: var(--f-display);
+  --f-block: var(--f-display);
+  --f-cond: var(--f-display);
+  --f-serif: var(--f-mono);
+  --f-cjk: var(--f-display);
 
-  /* ink */
-  --bw: 4px;
-  --bw-thin: 2px;
-  --shadow: 4px 4px 0 var(--ink);
-  --shadow-lg: 8px 8px 0 var(--ink);
+  /* box-drawing borders replace hard shadows */
+  --bw: 2px;
+  --bw-thin: 1px;
+  --frame: 3px double var(--fg); /* ╔═╗ */
+  --line: 1px solid var(--dim); /* ┌─┐ */
+  --shadow: none;
+  --shadow-lg: none;
 
   /* motion */
   --snap: cubic-bezier(.2, 1.8, .4, 1);
   --cut: cubic-bezier(.7, 0, .2, 1);
 
   /* layout */
-  --nav-h: 56px;
+  --nav-h: 44px;
   --gutter: clamp(16px, 4vw, 48px);
   --max: 1240px;
+  /* Width of the fixed ASCII-hand window on the right (desktop ≥ 1024px). */
+  --hand-w: 38vw;
+  /* Right padding the content column reserves for the hand; 0 below 1024px. */
+  --hand-pad: 0px;
 
   /* layers */
   --z-grain: 1;
   --z-content: 2;
+  --z-hand: 40;
   --z-nav: 50;
   --z-toast: 60;
   --z-player: 55;
   --z-fx: 90;
   --z-card: 100;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --hand-pad: var(--hand-w);
+  }
+}
+
+/* Light field: dark glyphs on light grey. */
+.field-light {
+  --bg: var(--light);
+  --bg-2: #cdcdcd;
+  --bg-3: #c2c2c2;
+  --fg: #1c1c1c; /* 12.6:1 on --light */
+  --fg-hi: var(--black);
+  --dim: #7a7a7a; /* decorative only */
+  --dim-text: #4a4a4a; /* 6.3:1 on --light */
+  --drift: rgba(11, 11, 11, 0.12);
+  --frame: 3px double var(--fg);
+  --line: 1px solid var(--dim);
+  background: var(--bg);
+  color: var(--fg);
 }

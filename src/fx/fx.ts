@@ -1,17 +1,17 @@
 /* Imperative effects bus. FxLayer installs the real implementations on mount. */
 
 export type CutOptions = {
+  /** Big VT323 line shown while the silhouette covers the screen. */
   title: string;
-  cjk?: string;
+  /** Small prompt line above it, e.g. "F1  RUN WORKS.EXE". */
   chapter?: string;
-  variant?: 'crimson' | 'ink';
-  /** How many 24fps frames the card holds after the cut. */
+  /** How many 24fps frames the cover holds after `during` resolves. */
   frames?: number;
   /** Runs while the card covers the screen (route swap, scroll jump). */
   during?: () => void | Promise<void>;
 };
 
-export type BurstOptions = { color?: 'ink' | 'crimson' | 'jade' | 'paper'; count?: number };
+export type BurstOptions = { count?: number };
 
 type FxApi = {
   cut: (o: CutOptions) => Promise<void>;

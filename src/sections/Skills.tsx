@@ -1,38 +1,43 @@
 import { useRef, useState } from 'react';
 import { site } from '../data/site';
 import { skills } from '../data/skills';
+import { AsciiDrift } from '../fx/AsciiDrift';
 import { useSectionCut } from '../lib/nav';
-import { NeonGlyph } from '../type/NeonGlyph';
+import { AsciiTitle } from '../type/AsciiTitle';
 import { useNoticeInView } from '../type/NoticeToast';
-import { RansomText } from '../type/RansomText';
+import { AsciiBar } from '../ui/AsciiBar';
 import './sections.css';
 
-/** Skills as an inventory: each tool is an item with flavour text and an effect line. */
+const fileName = (name: string) => `${name.replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase()}.ITM`;
+
+/** Skills as an inventory: a DOS list box of items with flavour text, effect and an ASCII level bar. */
 export function Skills() {
   const root = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState(0);
   const s = site.sections.skills;
   const item = skills[sel];
-  useSectionCut(root, 'skills', 'ink');
+  useSectionCut(root, 'skills');
   useNoticeInView(root, 'skills', site.notices.skills, 0.25);
 
   return (
-    <section id="skills" className="skills" ref={root} aria-labelledby="skills-title">
+    <section id="skills" className="skills sect hand-col" ref={root} aria-labelledby="skills-title">
+      <AsciiDrift seed={37} />
       <div className="wrap">
         <header className="sec-head">
           <p className="chapter-label">
-            <b>{s.chapter}</b> Inventory
+            <b>{s.key}</b> C:\INVENTORY&gt; LIST
           </p>
-          <RansomText as="h2" id="skills-title" text="SKILLS" size="clamp(48px, 8vw, 120px)" />
+          <AsciiTitle as="h2" id="skills-title" text="SKILLS" maxSize="20px" className="sec-title" />
           <p className="sec-head__intro">Twelve items, equipped. Hover, tap or tab through to read the descriptions.</p>
-          <div className="skills__neon">
-            <NeonGlyph text={s.cjk} meaning="technique, skill" size="clamp(120px, 18vw, 240px)" />
-          </div>
         </header>
 
         <div className="inv">
-          <div className="inv__grid-wrap">
-            <p className="inv__cat">Tools &amp; Incantations</p>
+          <div className="inv__list win" ref={list}>
+            <div className="win__bar" aria-hidden="true">
+              <span>Tools &amp; Incantations</span>
+              <span>{skills.length} items</span>
+            </div>
             <ul className="inv__grid">
               {skills.map((k, i) => (
                 <li key={k.name}>
@@ -45,31 +50,39 @@ export function Skills() {
                     onFocus={() => setSel(i)}
                     onClick={() => setSel(i)}
                   >
-                    <span className="inv__mono" aria-hidden="true">
-                      {k.mono}
+                    <span className="inv__caret" aria-hidden="true">
+                      {i === sel ? '>' : ' '}
                     </span>
                     <span className="inv__slot-name">{k.name}</span>
+                    <AsciiBar value={k.level} className="inv__bar" />
+                    <span className="sr-only">, level {k.level} percent</span>
                   </button>
                 </li>
               ))}
             </ul>
           </div>
 
-          <article className="inv__detail" id="inv-detail" aria-live="polite" key={sel}>
-            <div className="inv__head">
-              <span className="inv__icon" aria-hidden="true">
-                {item.mono}
-              </span>
-              <div>
-                <h3 className="inv__name">{item.name}</h3>
-                <p className="inv__type">{item.type}</p>
-              </div>
+          <article className="inv__detail win" id="inv-detail" aria-live="polite" key={sel}>
+            <div className="win__bar" aria-hidden="true">
+              <span>{fileName(item.name)}</span>
+              <span>LVL {item.level}</span>
             </div>
-            <div className="inv__rule" aria-hidden="true" />
-            <p className="inv__flavor">{item.flavor}</p>
-            <p className="inv__effect">
-              <span>Effect</span> {item.effect}
-            </p>
+            <div className="inv__detail-body">
+              <div className="inv__head">
+                <span className="inv__icon" aria-hidden="true">
+                  {item.mono}
+                </span>
+                <div>
+                  <h3 className="inv__name">{item.name}</h3>
+                  <p className="inv__type">{item.type}</p>
+                </div>
+              </div>
+              <AsciiBar value={item.level} cells={20} className="inv__bigbar abar--play" />
+              <p className="inv__flavor">{item.flavor}</p>
+              <p className="inv__effect">
+                <span>EFFECT:</span> {item.effect}
+              </p>
+            </div>
           </article>
         </div>
       </div>

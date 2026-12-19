@@ -6,7 +6,7 @@ import { fx, type CutOptions } from './fx';
 let busy = false;
 
 /**
- * Sekiro hit-stop: ~80ms freeze → 2-frame inverted impact + speed lines → text-card cut.
+ * Sekiro hit-stop: ~80ms freeze → 2-frame inverted impact + speed lines → ASCII flash-card cut.
  * `go` performs the navigation while the card covers the screen.
  */
 export async function hitStop(
@@ -29,7 +29,7 @@ export async function hitStop(
     await sleep(80);
     setFrozen(false);
     gsap.globalTimeline.resume();
-    fx.burst(point.x, point.y, { color: 'ink' });
+    fx.burst(point.x, point.y);
     await fx.impact();
     await fx.cut({ ...card, frames: 1, during: go });
   } finally {

@@ -5,11 +5,12 @@
   z-index: var(--z-fx);
 }
 
-/* ---- speed lines ---- */
+/* ---- ASCII speed lines (difference blend: reads on light and dark fields) ---- */
 .fx-burst-host {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  mix-blend-mode: difference;
 }
 .fx-burst {
   position: absolute;
@@ -17,16 +18,18 @@
   width: 100%;
   height: 100%;
   max-width: none;
+  font-family: var(--f-display);
+  text-anchor: middle;
+  dominant-baseline: central;
   animation: fx-burst 0.36s steps(4, end) forwards;
 }
-.fx-burst--ink path { fill: var(--ink); }
-.fx-burst--crimson path { fill: var(--crimson); }
-.fx-burst--jade path { fill: var(--jade); }
-.fx-burst--paper path { fill: var(--paper); }
+.fx-burst text {
+  fill: var(--light);
+}
 @keyframes fx-burst {
   0% { transform: scale(0.55); opacity: 1; }
   60% { transform: scale(1.05); opacity: 1; }
-  100% { transform: scale(1.2); opacity: 0; }
+  100% { transform: scale(1.25); opacity: 0; }
 }
 
 /* ---- impact frame: inverts everything underneath for two frames ---- */
@@ -41,46 +44,60 @@
   display: block;
 }
 
-/* ---- Monogatari text card ---- */
-.fx-card {
+/* ---- silhouette wipe canvas ---- */
+.fx-wipe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  z-index: 2;
+  display: none;
+}
+.fx-wipe.is-on {
+  display: block;
+}
+
+/* ---- reduced-motion fade ---- */
+.fx-fade {
   position: absolute;
   inset: 0;
   z-index: 2;
-  display: none;
-  background: var(--crimson);
-  color: var(--paper);
+  background: var(--black);
+  opacity: 0;
+  transition: opacity 0.16s linear;
 }
-.fx-card[data-variant='ink'] {
-  background: var(--ink);
+.fx-fade.is-on {
+  opacity: 1;
 }
-.fx-card.is-on {
-  display: block;
-}
-.fx-card__chapter {
+
+/* ---- ambient drift + ragged edges ---- */
+.drift {
   position: absolute;
-  left: 7vw;
-  top: 9vh;
-  font: 800 clamp(16px, 2.2vw, 26px) / 1 var(--f-cjk);
-  letter-spacing: 0.3em;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  z-index: -1;
+  pointer-events: none;
+  color: var(--drift);
 }
-.fx-card__title {
+.ragged {
   position: absolute;
-  left: 7vw;
-  right: 20vw;
-  bottom: 14vh;
-  font: 800 clamp(44px, 10vw, 160px) / 0.95 var(--f-serif);
-  letter-spacing: -0.02em;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: none;
+  height: 108px; /* 9 rows × 12px */
+  z-index: 3;
+  pointer-events: none;
+  color: var(--bg);
 }
-.fx-card__cjk {
-  position: absolute;
-  right: 6vw;
-  top: 8vh;
-  writing-mode: vertical-rl;
-  font: 900 clamp(64px, 14vw, 220px) / 1 var(--f-cjk);
-  color: var(--ink);
+.ragged--top {
+  top: 1px;
+  transform: translateY(-100%);
 }
-.fx-card[data-variant='ink'] .fx-card__cjk {
-  color: var(--crimson);
+.ragged--bottom {
+  bottom: 1px;
+  transform: translateY(100%);
 }

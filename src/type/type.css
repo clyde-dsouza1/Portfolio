@@ -1,190 +1,141 @@
-/* ================= Ransom-note headline ================= */
-.ransom {
+/* ================= ASCII block title ================= */
+.atitle {
+  container-type: inline-size;
   display: block;
+  width: 100%;
   margin: 0;
+  color: var(--fg-hi);
+}
+.atitle__art {
+  /* System monospace: every glyph (█, space, noise) from one font keeps the grid true. */
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', 'Courier New', monospace;
   font-weight: 400;
   line-height: 1;
+  height: 5em;
+  white-space: pre;
+  overflow: visible;
+  letter-spacing: 0;
+  user-select: none;
+  /* Dim drop-shadow one cell down-right: a cheap "extruded" block look. */
+  text-shadow: 0.3em 0.22em 0 var(--bg-3);
 }
-.ransom__rows {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.08em 0.28em;
+.atitle__art--narrow {
+  font-size: min(var(--at-max), calc(100cqi / var(--at-cols-n) / 0.62));
 }
-.ransom__word {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 0.05em;
-  white-space: nowrap;
+.atitle__art--wide {
+  display: none;
+  font-size: min(var(--at-max), calc(100cqi / var(--at-cols-w) / 0.62));
 }
-.ransom__l {
-  --bwr: clamp(2px, calc(var(--rs) * 0.04), 4px);
-  display: inline-block;
-  font-size: calc(var(--rs) * var(--k));
-  line-height: 0.95;
-  padding: 0.05em 0.13em 0.02em;
-  border: var(--bwr) solid var(--ink);
-  box-shadow: 0.07em 0.07em 0 var(--ink);
-  opacity: 0;
-  transform: scale(0) rotate(var(--r0));
+.atitle[data-cut='wide'] .atitle__art--narrow {
+  display: none;
 }
-.ransom.is-go .ransom__l {
-  animation: ransom-pop 0.5s steps(6, end) calc(var(--rd) + var(--d)) forwards;
-}
-@keyframes ransom-pop {
-  0% { opacity: 1; transform: scale(0) rotate(var(--r0)); }
-  55% { opacity: 1; transform: scale(1.28) rotate(var(--r)); }
-  78% { opacity: 1; transform: scale(0.94) rotate(var(--r)); }
-  100% { opacity: 1; transform: scale(1) rotate(var(--r)); }
+.atitle[data-cut='wide'] .atitle__art--wide {
+  display: block;
 }
 
-/* looks on paper */
-.l--paper { background: var(--paper); color: var(--ink); }
-.l--ink { background: var(--ink); color: var(--paper); }
-.l--crimson { background: var(--crimson); color: var(--paper); }
-.l--outline { background: var(--paper); color: transparent; -webkit-text-stroke: max(1.5px, 0.035em) var(--ink); }
-.l--ink-crimson { background: var(--ink); color: var(--crimson); }
-.l--bare { background: none; border-color: transparent !important; box-shadow: none !important; color: var(--ink); }
-/* looks on ink */
-.l--outline-paper { background: var(--ink); color: transparent; -webkit-text-stroke: max(1.5px, 0.035em) var(--paper); border-color: var(--paper) !important; box-shadow: 0.07em 0.07em 0 var(--crimson) !important; }
-.l--paper-crimson { background: var(--paper); color: var(--crimson); }
-.l--bare-paper { background: none; border-color: transparent !important; box-shadow: none !important; color: var(--paper); }
-
-/* ================= Riso misregistration ================= */
-.riso {
+/* ================= Terminal text ================= */
+.term {
+  isolation: isolate;
   position: relative;
   display: inline-block;
-  color: var(--crimson);
+  color: var(--fg-hi);
 }
-.riso::after {
-  content: attr(data-plate);
+.term--ghost::after {
+  content: attr(data-ghost);
   position: absolute;
-  left: 0.03em;
-  top: 0.024em;
+  left: 0.06em;
+  top: 0.04em;
   width: 100%;
-  color: var(--ink);
-  opacity: 0.32;
-  mix-blend-mode: multiply;
+  color: var(--dim);
+  opacity: 0.45;
   pointer-events: none;
   white-space: inherit;
+  z-index: -1;
 }
 
 /* ================= Splash text ================= */
 .splash {
   appearance: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5ch;
   border: 0;
   background: none;
-  padding: 4px 6px;
+  padding: 2px 6px;
   cursor: pointer;
-  transform: rotate(-14deg);
-  transform-origin: center;
+  color: var(--fg-hi);
+  font: 400 clamp(20px, 2vw, 26px) / 1.1 var(--f-display);
+  text-align: left;
 }
 .splash__text {
-  display: inline-block;
-  font: 400 clamp(14px, 1.7vw, 22px) / 1.1 var(--f-block);
-  color: var(--splash);
-  -webkit-text-stroke: 1px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 2px 2px 0 var(--ink);
-  white-space: nowrap;
-  animation: splash-pulse 0.6s ease-in-out infinite alternate;
+  animation: splash-type 0.5s steps(8, end) both;
 }
-.splash:hover .splash__text {
-  color: #ffd23a;
+.splash:hover,
+.splash:focus-visible {
+  background: var(--fg-hi);
+  color: var(--bg);
 }
-@keyframes splash-pulse {
-  from { transform: scale(1); }
-  to { transform: scale(1.1); }
+@keyframes splash-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
-/* ================= Notice toast ================= */
+/* ================= Notice toast (DOS dialog) ================= */
 .notice-host {
   position: fixed;
   left: max(16px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: var(--z-toast);
-  max-width: min(380px, calc(100vw - 32px));
+  max-width: min(400px, calc(100vw - 32px));
   pointer-events: none;
 }
 .notice {
-  background: var(--ink);
-  color: var(--paper);
-  border: 3px solid var(--paper);
-  outline: 3px solid var(--ink);
-  padding: 12px 16px 13px;
-  font: 500 15px/1.45 var(--f-serif);
+  background: var(--bg);
+  color: var(--fg);
+  border: var(--frame);
   animation: notice-in 0.33s steps(4, end) both;
 }
 .notice.is-out {
   animation: notice-out 0.33s steps(4, end) both;
 }
-.notice__head {
-  font: 400 14px/1 var(--f-block);
+.notice__bar {
+  display: block;
+  padding: 0 10px;
+  background: var(--fg);
+  color: var(--bg);
+  font: 400 18px/1.25 var(--f-display);
   letter-spacing: 0.08em;
-  color: var(--jade);
-  filter: brightness(1.5);
+}
+.notice__body {
+  padding: 10px 14px 12px;
+  font: 400 14px/1.5 var(--f-mono);
+}
+.notice__head {
+  font: 400 20px/1 var(--f-display);
+  letter-spacing: 0.04em;
+  color: var(--fg-hi);
   margin-right: 4px;
 }
 @keyframes notice-in {
-  from { transform: translateX(-120%); }
-  to { transform: none; }
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 @keyframes notice-out {
-  from { transform: none; }
-  to { transform: translateX(-120%); }
-}
-
-/* ================= Neon glyph ================= */
-.neon {
-  position: relative;
-  display: inline-block;
-  font-family: var(--f-cjk);
-  font-weight: 900;
-  line-height: 1;
-  color: transparent;
-  -webkit-text-stroke: 0.022em var(--neon, var(--crimson));
-  user-select: none;
-  pointer-events: none;
-  white-space: nowrap;
-  isolation: isolate;
-}
-.neon::before {
-  content: attr(data-text);
-  position: absolute;
-  left: 0.035em;
-  top: 0.035em;
-  color: transparent;
-  -webkit-text-stroke: 0.01em var(--neon-back, var(--ink));
-  z-index: -1;
-}
-.neon--v {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-}
-.neon--crimson { --neon: var(--crimson); --neon-back: var(--ink); }
-.neon--ink { --neon: var(--ink); --neon-back: var(--crimson); }
-.neon--paper { --neon: var(--paper); --neon-back: var(--crimson); }
-.neon.is-flick {
-  -webkit-text-stroke-color: color-mix(in srgb, var(--neon) 35%, transparent);
+  from { clip-path: inset(0 0 0 0); }
+  to { clip-path: inset(0 0 100% 0); }
 }
 
 /* ================= reduced motion ================= */
 @media (prefers-reduced-motion: reduce) {
-  .ransom__l {
-    transform: rotate(var(--r));
-  }
-  .ransom.is-go .ransom__l {
-    animation: ransom-fade 0.4s ease-out calc(var(--d) * 0.3) forwards;
-  }
   .splash__text {
     animation: none;
   }
   .notice,
   .notice.is-out {
-    animation: ransom-fade 0.2s ease-out both;
+    animation: term-fade 0.2s ease-out both;
   }
 }
-@keyframes ransom-fade {
+@keyframes term-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }

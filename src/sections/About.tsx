@@ -1,14 +1,28 @@
 import { Fragment, useRef } from 'react';
 import { dossier } from '../data/dossier';
 import { site } from '../data/site';
+import { AsciiDrift } from '../fx/AsciiDrift';
+import { RaggedEdge } from '../fx/RaggedEdge';
 import { useInView, useSectionCut } from '../lib/nav';
-import { NeonGlyph } from '../type/NeonGlyph';
+import { AsciiTitle } from '../type/AsciiTitle';
 import { useNoticeInView } from '../type/NoticeToast';
-import { RansomText } from '../type/RansomText';
+import { AsciiBar } from '../ui/AsciiBar';
 import { DecoFrame } from '../ui/DecoFrame';
 import './sections.css';
 
-/** Renders [[redacted]] words as ink bars; [[!words]] stay redacted forever. */
+const MUG = String.raw`
+     .-""""""-.
+   .'          '.
+  /   ?      ?   \
+ :                :
+ |      .__.      |
+ :     /    \     :
+  \              /
+   '.  ______  .'
+     '-.____.-'
+`.slice(1, -1);
+
+/** Renders [[redacted]] words as phosphor bars; [[!words]] stay redacted forever. */
 function Redact({ text }: { text: string }) {
   const parts = text.split(/(\[\[!?[^\]]+\]\])/g);
   let n = 0;
@@ -34,87 +48,96 @@ function Redact({ text }: { text: string }) {
   );
 }
 
-/** About = villain dossier. ALL CAPS, third person, comic-panel grid. */
+/** About = villain dossier. ALL CAPS, third person, laid out as DOS windows. */
 export function About() {
   const root = useRef<HTMLElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const s = site.sections.about;
-  useSectionCut(root, 'about', 'crimson');
+  useSectionCut(root, 'about');
   useNoticeInView(root, 'about', site.notices.about, 0.25);
   useInView(grid, 0.2);
 
   return (
-    <section id="about" className="about" ref={root} aria-labelledby="about-title">
+    <section id="about" className="about sect field-light hand-col" ref={root} aria-labelledby="about-title">
+      <RaggedEdge side="top" seed={14} />
+      <AsciiDrift seed={41} />
       <div className="wrap">
-        <header className="sec-head sec-head--dark">
+        <header className="sec-head">
           <p className="chapter-label">
-            <b>{s.chapter}</b> Dossier
+            <b>{s.key}</b> C:\CLASSIFIED&gt; TYPE {s.file}
           </p>
-          <RansomText as="h2" id="about-title" text="THE VILLAIN" tone="dark" size="clamp(44px, 7.5vw, 112px)" />
+          <AsciiTitle as="h2" id="about-title" text="THE VILLAIN" maxSize="20px" className="sec-title" />
         </header>
 
         <div className="dossier" ref={grid}>
-          <article className="dpanel dpanel--main">
-            <span className="dpanel__stamp">Classified</span>
-            <p className="dpanel__file">{dossier.fileNo}</p>
-            <p className="dpanel__k">Subject</p>
-            <p className="dpanel__subject">{dossier.subject}</p>
-            <dl className="dpanel__rows">
-              <div>
-                <dt>Alias</dt>
-                <dd>
-                  <Redact text={dossier.alias} />
-                </dd>
-              </div>
-              {dossier.rows.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
+          <article className="dpanel dpanel--main win">
+            <div className="win__bar">
+              <span>{dossier.fileNo}</span>
+              <span className="dpanel__stamp">Classified</span>
+            </div>
+            <div className="dpanel__body">
+              <p className="dpanel__k">Subject</p>
+              <p className="dpanel__subject">{dossier.subject}</p>
+              <dl className="dpanel__rows">
+                <div>
+                  <dt>Alias</dt>
                   <dd>
-                    <Redact text={v} />
+                    <Redact text={dossier.alias} />
                   </dd>
                 </div>
-              ))}
-              <div>
-                <dt>Status</dt>
-                <dd className="dpanel__status">{dossier.status}</dd>
-              </div>
-            </dl>
+                {dossier.rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>
+                      <Redact text={v} />
+                    </dd>
+                  </div>
+                ))}
+                <div>
+                  <dt>Status</dt>
+                  <dd className="dpanel__status">{dossier.status}</dd>
+                </div>
+              </dl>
+            </div>
           </article>
 
           <figure className="dpanel dpanel--mug">
-            <DecoFrame className="dpanel__frame">
-              <div className="dpanel__mug-inner">
-                <NeonGlyph text={s.cjk} meaning="villain" vertical color="paper" size="clamp(110px, 13vw, 190px)" />
-              </div>
+            <DecoFrame title="EXHIBIT_A.TXT" meta="1/1">
+              <pre className="dpanel__mug" aria-hidden="true">
+                {MUG}
+              </pre>
             </DecoFrame>
             <figcaption>Exhibit A. No photograph on file. Subject declined.</figcaption>
           </figure>
 
           {dossier.panels.map((p, i) => (
-            <article key={p.title} className={`dpanel dpanel--note dpanel--n${i}`}>
-              <h3 className="dpanel__tab">{p.title}</h3>
-              <p>
+            <article key={p.title} className={`dpanel dpanel--note dpanel--n${i} win`}>
+              <h3 className="win__bar dpanel__tab">{p.title}</h3>
+              <p className="dpanel__body">
                 <Redact text={p.text} />
               </p>
             </article>
           ))}
 
-          <article className="dpanel dpanel--threat">
-            <h3 className="dpanel__tab">{dossier.threat.label}</h3>
-            <div
-              className="meter"
-              role="meter"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={dossier.threat.value}
-              aria-label={dossier.threat.label}
-            >
-              <div className="meter__fill" style={{ ['--v' as string]: dossier.threat.value / 100 }} />
+          <article className="dpanel dpanel--threat win">
+            <h3 className="win__bar dpanel__tab">{dossier.threat.label}</h3>
+            <div className="dpanel__body">
+              <div
+                className="meter"
+                role="meter"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={dossier.threat.value}
+                aria-label={dossier.threat.label}
+              >
+                <AsciiBar value={dossier.threat.value} cells={24} />
+              </div>
+              <p className="meter__note">// {dossier.threat.note}</p>
             </div>
-            <p className="meter__note">{dossier.threat.note}</p>
           </article>
         </div>
       </div>
+      <RaggedEdge side="bottom" seed={19} />
     </section>
   );
 }

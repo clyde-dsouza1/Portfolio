@@ -67,7 +67,12 @@ export function NoticeToast() {
     <div className="notice-host" role="status" aria-live="polite">
       {current && (
         <div className={`notice ${leaving ? 'is-out' : ''}`} key={current.id}>
-          <b className="notice__head">Notice.</b> {current.text}
+          <span className="notice__bar" aria-hidden="true">
+            SYSTEM.MSG
+          </span>
+          <p className="notice__body">
+            <b className="notice__head">&gt; Notice.</b> {current.text}
+          </p>
         </div>
       )}
     </div>

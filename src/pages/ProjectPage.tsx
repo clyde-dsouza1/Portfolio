@@ -5,7 +5,8 @@ import { useGSAP } from '@gsap/react';
 import { getProject, projects, tierInfo, type Project } from '../data/projects';
 import { site } from '../data/site';
 import { useGoTo, useInView } from '../lib/nav';
-import { RisoText } from '../type/RisoText';
+import { AsciiTitle } from '../type/AsciiTitle';
+import { TermText } from '../type/TermText';
 import { DecoFrame } from '../ui/DecoFrame';
 import { KeyArt } from '../ui/KeyArt';
 import { useHitStopLink } from '../ui/ProjectCard';
@@ -16,7 +17,11 @@ import './pages.css';
 function NextCard({ project, index }: { project: Project; index: number }) {
   const link = useHitStopLink(project);
   return (
-    <a className="pp-next__card" {...link}>
+    <a className="pp-next__card win" {...link}>
+      <span className="win__bar" aria-hidden="true">
+        <span>NEXT: {project.slug}.exe</span>
+        <span>[{tierInfo[project.tier].label}]</span>
+      </span>
       <span className="kicker">Next file · {tierInfo[project.tier].label}</span>
       <span className="pp-next__title">{project.title}</span>
       <span className="pp-next__line">{project.tagline}</span>
@@ -73,25 +78,25 @@ function ProjectView({ project: p }: { project: Project }) {
   );
 
   return (
-    <article className="pp" ref={root}>
+    <article className="pp hand-col" ref={root}>
       <section className="pp-hero">
         <div className="pp-hero__stage wrap">
           <a
-            className="pp-back"
+            className="pp-back btn"
             href="/#works"
             onClick={(e) => {
               e.preventDefault();
               goTo('works');
             }}
           >
-            ← All works
+            &lt;-- All works
           </a>
           <p className="chapter-label">
-            <b lang="zh-Hant">{p.glyph}</b> {p.kind}
+            <b>RUN</b> {p.slug.toUpperCase()}.EXE · {p.kind}
           </p>
-          <h1 className="pp-hero__title">
-            <RisoText text={`${p.title}.`} />
-          </h1>
+          <div className="pp-hero__title">
+            <AsciiTitle as="h1" text={`${p.title}.`} trigger="mount" maxSize="30px" />
+          </div>
           <p className="pp-hero__tag">
             {p.tagline.split(' ').map((w, i) => (
               <span className="w" key={i}>
@@ -107,7 +112,7 @@ function ProjectView({ project: p }: { project: Project }) {
       </section>
 
       <section className="pp-reveal wrap" aria-label="Media">
-        <DecoFrame className="pp-reveal__frame">
+        <DecoFrame className="pp-reveal__frame" title={p.video ? `${p.slug}.mp4` : `${p.slug}.art`} meta="[x]">
           {p.video ? (
             <video className="pp-reveal__video" src={p.video.src} poster={p.video.poster} controls playsInline preload="metadata" />
           ) : (
@@ -153,7 +158,7 @@ function ProjectView({ project: p }: { project: Project }) {
           {p.highlights.map((h, i) => (
             <div className="highs__tile" key={h.label} style={{ ['--i' as string]: i }}>
               <span className="highs__big">
-                <RisoText text={h.label} />
+                <TermText text={h.label} />
               </span>
               <p>{h.text}</p>
             </div>
@@ -164,8 +169,8 @@ function ProjectView({ project: p }: { project: Project }) {
       {p.links.length > 0 && (
         <section className="pp-links wrap" aria-label="Links">
           {p.links.map((l) => (
-            <a key={l.href} className="pp-link" href={l.href} target="_blank" rel="noreferrer">
-              {l.label} <span aria-hidden="true">↗</span>
+            <a key={l.href} className="pp-link btn" href={l.href} target="_blank" rel="noreferrer">
+              {l.label} <span aria-hidden="true">^</span>
             </a>
           ))}
         </section>

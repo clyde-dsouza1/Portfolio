@@ -7,6 +7,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  background: var(--bg);
 }
 
 html.lenis,
@@ -23,27 +24,54 @@ html.lenis body {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--paper);
-  color: var(--ink);
-  font: 400 17px/1.6 var(--f-body);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 16px/1.65 var(--f-mono);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* Paper grain: a static noise tile, ink-coloured speckle at low alpha. Never animated. */
+/*
+ * CRT layer: static scanlines + a soft vignette. One fixed, non-animated
+ * gradient pair — cheap to composite, nothing to disable for reduced motion.
+ */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: var(--z-grain);
   pointer-events: none;
-  opacity: 0.32;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 .07 0 0 0 0 .06 0 0 0 -1.6 .95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background:
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%),
+    repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px);
 }
 
 #root {
   position: relative;
   z-index: var(--z-content);
+}
+
+/*
+ * Content column: on desktop (≥1024px) `.hand-col` reserves the right --hand-w for the
+ * fixed ASCII-hand window. Sections keep full-bleed backgrounds (the light/dark fields
+ * run under the hand window); only their content is pushed left. 0 below 1024px.
+ */
+html .hand-col {
+  padding-right: var(--hand-pad);
+}
+
+/*
+ * Figure/ground sections: each is its own stacking context so the ambient drift
+ * canvas (z-index -1) sits between the field colour and the content. Light fields
+ * stack above dark ones so their ragged silhouette edges overlap the neighbours.
+ */
+.sect {
+  position: relative;
+  isolation: isolate;
+  z-index: 1;
+}
+.sect.field-light {
+  z-index: 2;
 }
 
 img,
@@ -62,14 +90,24 @@ button {
   color: inherit;
 }
 
-::selection {
-  background: var(--crimson);
-  color: var(--paper);
+pre {
+  margin: 0;
 }
 
+::selection {
+  background: var(--fg-hi);
+  color: var(--bg);
+}
+
+/* Focus = inverted block, like a DOS cursor on a menu item. */
 :focus-visible {
-  outline: 3px solid var(--crimson);
-  outline-offset: 3px;
+  outline: 2px solid var(--fg-hi);
+  outline-offset: 2px;
+}
+a:focus-visible,
+button:focus-visible {
+  background: var(--fg-hi);
+  color: var(--bg);
 }
 
 h1,
@@ -98,14 +136,14 @@ p {
   left: 12px;
   top: -60px;
   z-index: 200;
-  background: var(--ink);
-  color: var(--paper);
-  padding: 10px 14px;
-  font: 700 14px var(--f-body);
+  background: var(--fg-hi);
+  color: var(--bg);
+  padding: 6px 12px;
+  font: 400 20px/1 var(--f-display);
   text-decoration: none;
 }
 .skip-link:focus {
-  top: 12px;
+  top: 8px;
 }
 
 .wrap {
@@ -113,40 +151,92 @@ p {
   margin-inline: auto;
 }
 
-/* Line boil: outlines wobble at 8fps via the shared SVG filter. Headlines only. */
-.boil {
-  filter: url(#boil);
-}
-.boil-strong {
-  filter: url(#boil-strong);
-}
-
-/* Screentone as cel shading inside shapes only. */
-.tone {
-  background-image: radial-gradient(var(--ink) 28%, transparent 30%);
-  background-size: 7px 7px;
-}
-
 .kicker {
-  font: 400 15px/1 var(--f-cond);
-  letter-spacing: 0.18em;
+  font: 400 19px/1 var(--f-display);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  color: var(--dim-text);
 }
 
+/* `C:\PORTFOLIO\WORKS>` style label above section titles. */
 .chapter-label {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 400 15px/1 var(--f-cond);
-  letter-spacing: 0.2em;
+  font: 400 20px/1 var(--f-display);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  color: var(--dim-text);
 }
 .chapter-label b {
-  font: 800 16px/1 var(--f-cjk);
-  letter-spacing: 0.1em;
-  background: var(--ink);
-  color: var(--paper);
-  padding: 5px 8px 6px;
+  font-weight: 400;
+  background: var(--fg);
+  color: var(--bg);
+  padding: 2px 8px;
+}
+
+/* [ BUTTON ] — bracketed, inverts on hover/focus. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--fg-hi);
+  font: 400 24px/1 var(--f-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn::before {
+  content: '[ ';
+  white-space: pre;
+}
+.btn::after {
+  content: ' ]';
+  white-space: pre;
+}
+.btn:hover,
+.btn:focus-visible {
+  background: var(--fg-hi);
+  color: var(--bg);
+}
+
+/* DOS window: double-line frame + inverted title bar. */
+.win {
+  position: relative;
+  border: var(--frame);
+  background: var(--bg);
+}
+.win__bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 1px 10px;
+  background: var(--fg);
+  color: var(--bg);
+  font: 400 20px/1.2 var(--f-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Blinking block caret, stepped (on/off), never faster than 1Hz. */
+.caret {
+  display: inline-block;
+  width: 0.6em;
+  height: 1em;
+  margin-left: 0.1em;
+  vertical-align: -0.12em;
+  background: currentColor;
+  animation: caret 1.06s steps(1, end) infinite;
+}
+@keyframes caret {
+  50% { opacity: 0; }
 }
 
 /* ---------- hit-stop freeze: every CSS animation pauses on the same frame ---------- */
@@ -159,13 +249,12 @@ html.is-frozen *::after {
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .boil,
-  .boil-strong {
-    filter: none;
-  }
   *,
   *::before,
   *::after {
     scroll-behavior: auto !important;
+  }
+  .caret {
+    animation: none;
   }
 }

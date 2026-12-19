@@ -1,26 +1,26 @@
 import type { ReactNode } from 'react';
 import './ui.css';
 
-/** Art-deco corner ornaments as frame details only (stepped brackets + diamond). */
-function Corner({ pos }: { pos: 'tl' | 'tr' | 'bl' | 'br' }) {
-  return (
-    <svg className={`deco__corner deco__corner--${pos}`} viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M2 46V2h44" fill="none" strokeWidth="3" />
-      <path d="M9 46V9h37" fill="none" strokeWidth="1.5" />
-      <path d="M16 46V16h30" fill="none" strokeWidth="1.5" />
-      <path d="M24 20l4 4-4 4-4-4z" strokeWidth="0" />
-    </svg>
-  );
-}
+type Props = {
+  children: ReactNode;
+  /** Title-bar text, e.g. "lacrimis.mp4". Omit for a bare double-line frame. */
+  title?: string;
+  /** Right side of the title bar. */
+  meta?: string;
+  className?: string;
+};
 
-export function DecoFrame({ children, className = '' }: { children: ReactNode; className?: string }) {
+/** DOS window: ╔═╗ double-line frame with an inverted title bar. */
+export function DecoFrame({ children, title, meta, className = '' }: Props) {
   return (
-    <div className={`deco ${className}`}>
-      {children}
-      <Corner pos="tl" />
-      <Corner pos="tr" />
-      <Corner pos="bl" />
-      <Corner pos="br" />
+    <div className={`win deco ${className}`}>
+      {title && (
+        <div className="win__bar">
+          <span>{title}</span>
+          {meta && <span aria-hidden="true">{meta}</span>}
+        </div>
+      )}
+      <div className="deco__body">{children}</div>
     </div>
   );
 }
