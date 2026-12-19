@@ -558,29 +558,36 @@ export class HandController {
       out[k * 4 + 2] *= 0.5;
     }
     out[4 + 3] += 3; out[12 + 3] += 3; out[16 + 3] += 5;
-    out[3] += 6;
+    // thumb clearly out to the side (a readable, shaped thumb, not a bump on the palm)
+    out[3] += 16;
+    out[OPP] -= 6;
+    out[0] -= 4;
   }
 
   /** Pointing target for angle phi, leaning a little toward the target. */
   private pointTarget(phi: number, tx: number, ty: number, out: Vec) {
     out.set(this.pointBase);
-    // the forearm swings about the elbow (and the elbow slides the other way so the wrist
-    // stays near the centre); the wrist bends the rest of the way
-    const arm = clamp(phi * 0.48, -44, 44);
+    // the forearm stays rooted at bottom-centre and only leans a little (≤ ~18°); the wrist
+    // and hand orientation do most of the aiming
+    const arm = clamp(phi * 0.2, -18, 18);
     out[ARM_ROLL] = arm;
-    out[HAND_ROLL] = clamp(phi - arm, -78, 78);
-    // elbow slides opposite to the swing so the wrist stays near the middle
+    out[HAND_ROLL] = clamp(phi - arm, -92, 92);
+    // elbow slides opposite to the lean so the wrist stays on the centre line
     const ar = (arm * Math.PI) / 180;
-    out[OX] = Math.sin(ar) * -ELBOW_Y * 0.85 + clamp(tx * 0.05, -0.1, 0.1);
-    out[OY] = 0.04 + (1 - Math.cos(ar)) * -ELBOW_Y * 0.9;
-    // targets low and to the side: the hand leans down toward them a little
-    const low = clamp((0.4 - ty) / 1.0, 0, 1);
-    out[OY] -= low * 0.08;
-    out[OX] += clamp(tx, -1, 1) * low * 0.12;
-    // turn the thumb side toward the viewer: the curled fingers read as a clean fist profile
-    // and the extended index stands out against it
-    out[YAW] = -38 - Math.min(1, Math.abs(phi) / 90) * 22;
-    out[PITCH] = -4;
+    out[OX] = Math.sin(ar) * -ELBOW_Y * 0.9;
+    out[OY] = (1 - Math.cos(ar)) * -ELBOW_Y * 0.9 - 0.06;
+    // never jab the fingertip into the target: near targets get a slightly smaller hand
+    const reach = Math.hypot(tx, ty - 0.1);
+    // the hand turns (thumb first) to show its BACK: a solid rounded fist with a crisp row of
+    // knuckles and the index rising clear of it (the palm side reads as mush: curled fingers
+    // seen end-on)
+    out[YAW] = -164 + clamp(phi, -90, 90) * 0.06;
+    out[PITCH] = 4;
+    out[SCALE] = clamp(reach / 2.85, 0.78, 0.94);
+    // the arm lifts while pointing so the bend happens mid-frame, not down at the edge
+    // side targets (near horizontal) lift it further, so the wrist bends less and the fist
+    // doesn't lie flat along the bottom edge
+    out[OY] += 0.3 + 0.42 * smooth01((Math.abs(phi) - 25) / 45);
   }
 
   /** Iteratively solve phi so the index MCP→tip line passes through (tx, ty), via real FK. */
@@ -645,7 +652,7 @@ export class HandController {
       }
       case 'aim': {
         this.setProfile('aim');
-        lifeTarget = 0.12;
+        lifeTarget = 0.06;
         const w = this.aimClient && this.world(this.aimClient);
         if (w) {
           this.solvePhi(w.x, w.y, this.instant ? 8 : 3);

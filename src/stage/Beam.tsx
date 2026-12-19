@@ -187,7 +187,7 @@ export function Beam({ on, edge, panelRef, handRef }: Props) {
       cleared = false;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const hand = handRef.current?.getBoundingClientRect() ?? null;
+      const hand = handRef.current ?? null;
       const anchor: PalmAnchor | null = readAnchor(handBus.anchor(), hand);
       if (!anchor) return;
       const openK = anchor.open > 0 ? Math.max(0.35, anchor.open) : 1;

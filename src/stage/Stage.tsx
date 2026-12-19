@@ -15,7 +15,7 @@ import { HoloContact } from './HoloContact';
 import { HoloHome } from './HoloHome';
 import { HoloSkills } from './HoloSkills';
 import { HoloWorks } from './HoloWorks';
-import { holoLayout, isMobileWidth, orbitPositions, readAnchor, type HoloLayout } from './layout';
+import { arcGeom, handFrame, holoLayout, isMobileWidth, orbitPositions, readAnchor, type HandFrame, type HoloLayout } from './layout';
 import './stage.css';
 import './holo.css';
 
@@ -112,11 +112,12 @@ export function Stage() {
   }, []);
 
   const placeFor = useCallback((section: StageSection) => {
-    const hand = handRef.current?.getBoundingClientRect();
-    if (!hand) return null;
-    const a = readAnchor(handBus.anchor(), hand)!;
+    const el = handRef.current;
+    if (!el) return null;
+    const hand = el.getBoundingClientRect();
+    const a = readAnchor(handBus.anchor(), el)!;
     setOrigin({ x: a.x, y: a.y });
-    return holoLayout(section, window.innerWidth, window.innerHeight, hand, a);
+    return holoLayout(section, window.innerWidth, window.innerHeight, hand, a, { detail: section === 'works' && !!st.current.validSlug });
   }, []);
 
   /* ---- open / close ---- */
@@ -144,11 +145,16 @@ export function Stage() {
       setAnnounce(`Opening ${byId[section].label}.`);
       const pt = btn ? centerOf(btn) : { x: window.innerWidth / 2, y: 80 };
       fx.burst(pt.x, pt.y, { count: 20 });
+      // the buttons get out of the way once the double tap has landed, before the palm opens
+      const dockT = window.setTimeout(() => {
+        if (id === op.current) setDocked(true);
+      }, reduced ? 0 : 640);
       const t0 = performance.now();
       await Promise.race([handBus.press(pt, section), sleep(4500)]);
       // let the hand finish stepping back (CSS size transition) before placing the hologram
       const rest = (reduced ? 0 : 820) - (performance.now() - t0);
       if (rest > 0) await sleep(rest);
+      window.clearTimeout(dockT);
       if (id !== op.current) return;
       const L = placeFor(section);
       setLayout(L);
@@ -179,7 +185,12 @@ export function Stage() {
     if (id !== op.current) return;
     setPhase('idle');
     setDocked(false);
-    window.setTimeout(() => lastBtn.current?.focus({ preventScroll: true }), reduced ? 0 : 420);
+    // hand focus back to the button that opened it (keyboard users), without making the hand point at it
+    window.setTimeout(() => {
+      quietFocus.current = true;
+      lastBtn.current?.focus({ preventScroll: true });
+      quietFocus.current = false;
+    }, reduced ? 0 : 420);
   }, [COLLAPSE_MS, navigate, reduced]);
 
   /* ---- routing: /work/:slug opens the works hologram on that project ---- */
@@ -215,11 +226,11 @@ export function Stage() {
     document.title = active && active !== 'home' ? `${byId[active].doc} — ${site.name}` : `${site.name} — ${site.role}`;
   }, [active, notFound, validSlug]);
 
-  /* ---- keep the hologram placed on resize ---- */
+  /* ---- keep the hologram placed on resize, and grow/shrink works for a project's detail ---- */
   useEffect(() => {
     if (active && phase === 'open') setLayout(placeFor(active));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vp.w, vp.h]);
+  }, [vp.w, vp.h, validSlug]);
 
   /* ---- keys: 1–5 / F1–F5 open, Esc closes ---- */
   useEffect(() => {
@@ -243,20 +254,58 @@ export function Stage() {
   }, [open, close, navigate]);
 
   /* ---- hover / focus → the hand points ---- */
+  const aiming = useRef(false);
+  const quietFocus = useRef(false);
   const aim = (el: HTMLElement) => {
-    if (st.current.phase === 'idle') handBus.aim(centerOf(el));
+    if (st.current.phase !== 'idle' || quietFocus.current) return;
+    aiming.current = true;
+    handBus.aim(centerOf(el));
   };
   const release = () => {
+    aiming.current = false;
     if (st.current.phase === 'idle') handBus.aim(null);
   };
 
-  // the arc hangs off the idle hand: freeze it while the hand shrinks to project
-  const idleRect = useRef<DOMRect | null>(null);
-  if (handRect && phase === 'idle' && !docked) idleRect.current = handRect;
-  const arcRect = idleRect.current ?? handRect;
+  /* ---- the arc frames the resting hand: sample the live palm/fingertips while idle ---- */
+  const [frame, setFrame] = useState<HandFrame | null>(null);
+  useEffect(() => {
+    if (phase !== 'idle' || docked || !handRect) return;
+    const sample = (trust = true) => {
+      if (aiming.current) return;
+      const el = handRef.current;
+      if (!el) return;
+      const raw = trust ? handBus.anchor() : null;
+      const settled = raw && raw.section === null && raw.open < 0.35;
+      const f = handFrame(settled ? readAnchor(raw, el) : null, el.getBoundingClientRect());
+      setFrame((o) =>
+        o && Math.abs(o.cx - f.cx) < 18 && Math.abs(o.palmY - f.palmY) < 18 && Math.abs(o.tipY - f.tipY) < 18 ? o : f,
+      );
+    };
+    // the hand needs a moment to settle back into its idle pose before it is measured
+    if (!frame) sample(false);
+    let iv = 0;
+    const t0 = window.setTimeout(() => {
+      sample();
+      iv = window.setInterval(sample, 500);
+    }, 1300);
+    return () => {
+      window.clearTimeout(t0);
+      window.clearInterval(iv);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, docked, handRect]);
+
+  /* ---- docked row: measure real button widths so the row packs tight to the right ---- */
+  const [dockW, setDockW] = useState<number[] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!docked) return;
+    const ws = SECTIONS.map((s) => btnRefs.current[s.id]?.offsetWidth ?? 0);
+    setDockW((o) => (o && o.every((w, i) => w === ws[i]) ? o : ws));
+  }, [docked, vp.w]);
+
   const positions = useMemo(
-    () => (arcRect ? orbitPositions(SECTIONS.length, arcRect, vp.w, vp.h, docked) : null),
-    [arcRect, vp.w, vp.h, docked],
+    () => (frame ? orbitPositions(SECTIONS.length, frame, vp.w, vp.h, docked, dockW) : null),
+    [frame, vp.w, vp.h, docked, dockW],
   );
 
   const status =
@@ -270,6 +319,22 @@ export function Stage() {
             ? 'error 404: path not found'
             : 'awaiting input';
 
+  // how far each section's pose sinks the hand, so its hologram gets the room it needs
+  // above the fingertips on any screen (the hand's box scales from its bottom centre)
+  const handVars = useMemo(() => {
+    if (!frame) return {};
+    const reach = Math.max(120, vp.h - frame.tipY);
+    const fit = (target: number, max: number) => Math.max(0.45, Math.min(max, (vp.h - target) / reach)).toFixed(3);
+    if (mobile) {
+      return { '--hs-all': fit(vp.h * 0.6, 0.72) };
+    }
+    return {
+      '--hs-works': fit(72 + Math.min(vp.h * 0.46, 480) - 6, 0.84),
+      '--hs-skills': fit(72 + 420 + 26, 0.8),
+      '--hs-contact': fit(72 + 340 + 14, 0.88),
+    };
+  }, [frame, vp.h, mobile]);
+
   const sec = active ? byId[active] : null;
   const showHint = phase === 'idle' && !docked && !notFound;
 
@@ -278,6 +343,7 @@ export function Stage() {
       className={`stage ${docked ? 'is-docked' : ''} ${mobile ? 'is-mobile' : ''}`}
       data-phase={phase}
       data-section={active ?? pending ?? 'none'}
+      style={handVars as CSSProperties}
       onPointerDown={(e) => {
         const t = e.target as HTMLElement;
         if (st.current.phase === 'open' && (t === e.currentTarget || t.closest('.stage__hand, .stage__bg'))) close();
@@ -335,6 +401,8 @@ export function Stage() {
           {active === 'contact' && <HoloContact />}
         </Hologram>
       )}
+
+      {frame && !docked && <OrbitGuide frame={frame} vw={vp.w} vh={vp.h} />}
 
       <nav className="orbit" aria-label="Sections">
         {SECTIONS.map((s, i) => {
@@ -405,5 +473,22 @@ export function Stage() {
         {announce}
       </p>
     </div>
+  );
+}
+
+/** Dotted ASCII-ish arc that ties the five buttons to the hand (idle only). */
+function OrbitGuide({ frame, vw, vh }: { frame: HandFrame; vw: number; vh: number }) {
+  const g = arcGeom(frame, vw, vh);
+  const pt = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return `${(g.cx + Math.cos(a) * g.rx).toFixed(1)} ${(g.cy + Math.sin(a) * g.ry).toFixed(1)}`;
+  };
+  const pad = 6;
+  const d = `M ${pt(g.a0 - pad)} A ${g.rx.toFixed(1)} ${g.ry.toFixed(1)} 0 0 1 ${pt(g.a1 + pad)}`;
+  return (
+    <svg className="orbit-guide" viewBox={`0 0 ${vw} ${vh}`} width={vw} height={vh} aria-hidden="true">
+      <path className="orbit-guide__arc" d={d} pathLength={1000} />
+      <path className="orbit-guide__inner" d={d} transform={`translate(${g.cx} ${g.cy}) scale(0.84) translate(${-g.cx} ${-g.cy})`} />
+    </svg>
   );
 }

@@ -44,24 +44,32 @@
 }
 
 /* ---------------- the hand ---------------- */
+/* The hand's box never changes size (its canvas would re-layout every frame and blank out).
+   "Stepping back" for a hologram is a transform only: scale from the bottom centre + a slide. */
 .stage__hand {
+  --hand-s: 1;
+  --hand-tx: 0px;
   position: absolute;
   left: 50%;
   bottom: 0;
   z-index: var(--z-hand);
   width: var(--hand-w);
   height: var(--hand-h);
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateX(var(--hand-tx)) scale(var(--hand-s));
+  transform-origin: 50% 100%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  transition: filter 0.6s ease, width 0.8s var(--out), height 0.8s var(--out);
+  transition: filter 0.6s ease, transform 0.8s var(--out);
+  will-change: transform;
 }
-/* while projecting, the hand steps back (smaller) so each hologram gets the room it needs */
-.stage:not([data-phase='idle']) .stage__hand { --hand-h: min(70vh, 760px); }
-.stage:not([data-phase='idle'])[data-section='works'] .stage__hand { --hand-h: min(56vh, 600px); }
-.stage:not([data-phase='idle'])[data-section='skills'] .stage__hand { --hand-h: min(50vh, 540px); }
-.stage:not([data-phase='idle'])[data-section='contact'] .stage__hand { --hand-h: min(62vh, 660px); }
+/* each section presents from its own spot: home steps right (card on its left), about steps
+   left (dossier on its right), works/skills sink a little so the hologram floats over the palm */
+.stage:not([data-phase='idle'])[data-section='home'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(60px, 14vw, 300px); }
+.stage:not([data-phase='idle'])[data-section='about'] .stage__hand { --hand-s: 0.9; --hand-tx: clamp(-300px, -14vw, -60px); }
+.stage:not([data-phase='idle'])[data-section='works'] .stage__hand { --hand-s: var(--hs-works, 0.78); }
+.stage:not([data-phase='idle'])[data-section='skills'] .stage__hand { --hand-s: var(--hs-skills, 0.74); }
+.stage:not([data-phase='idle'])[data-section='contact'] .stage__hand { --hand-s: var(--hs-contact, 0.84); }
 .stage__hand .ahand {
   --ahand-bg: transparent;
   --ahand-fg: #eef3f5;
@@ -70,7 +78,41 @@
   background: transparent;
 }
 .stage[data-phase='open'] .stage__hand {
-  filter: brightness(0.72) drop-shadow(0 0 26px rgba(var(--holo-rgb), 0.16));
+  filter: drop-shadow(0 0 22px rgba(var(--holo-rgb), 0.18));
+}
+
+/* ---------------- orbit guide: dotted arc tying the buttons to the hand ---------------- */
+.orbit-guide {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-beam);
+  max-width: none;
+  pointer-events: none;
+  overflow: visible;
+  animation: guide-in 0.9s var(--out) both;
+}
+.orbit-guide path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.orbit-guide__arc {
+  stroke: rgba(var(--holo-rgb), 0.3);
+  stroke-width: 1.6;
+  stroke-dasharray: 0 9;
+  animation: guide-march 14s linear infinite;
+}
+.orbit-guide__inner {
+  stroke: rgba(var(--holo-rgb), 0.12);
+  stroke-width: 1;
+  stroke-dasharray: 2 14;
+}
+@keyframes guide-march {
+  to { stroke-dashoffset: -180; }
+}
+@keyframes guide-in {
+  from { opacity: 0; clip-path: circle(0% at 50% 80%); }
+  to { opacity: 1; clip-path: circle(120% at 50% 80%); }
 }
 
 /* ---------------- orbit buttons ---------------- */
@@ -177,6 +219,17 @@
 .stage.is-docked .orbit__label {
   animation: none;
 }
+@media (max-width: 1180px) {
+  .stage.is-docked:not(.is-mobile) .orbit__btn {
+    gap: 6px;
+    padding: 8px 7px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+  .stage.is-docked:not(.is-mobile) .orbit__paren {
+    display: none;
+  }
+}
 
 /* ---------------- chrome ---------------- */
 .stage__id {
@@ -234,6 +287,9 @@
 }
 .stage__status {
   min-width: 0;
+  padding: 3px 10px 3px 0;
+  background: var(--bg);
+  box-shadow: 12px 0 16px -6px var(--bg);
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--dim-text);
@@ -243,6 +299,9 @@
 }
 .stage__links {
   flex: none;
+  background: var(--bg);
+  box-shadow: -12px 0 16px -6px var(--bg);
+  border-radius: 999px;
 }
 .stage__prompt {
   color: var(--holo-dim);
@@ -303,7 +362,8 @@
   --hand-w: min(100vw, calc(var(--hand-h) * 0.86));
 }
 .stage.is-mobile:not([data-phase='idle']) .stage__hand {
-  --hand-h: min(34vh, 90vw);
+  --hand-s: var(--hs-all, 0.7);
+  --hand-tx: 0px;
 }
 .stage.is-mobile .orbit__btn {
   padding: 8px 6px;
@@ -338,6 +398,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .stage__bg,
+  .orbit-guide,
+  .orbit-guide__arc,
   .orbit__label,
   .stage__hint {
     animation: none;

@@ -19,7 +19,6 @@ export const TIER_MARK: Record<Tier, string> = {
 };
 
 const N = projects.length;
-const STEP = 360 / N;
 const mod = (v: number, n: number) => ((v % n) + n) % n;
 
 type Props = {
@@ -30,7 +29,6 @@ type Props = {
 export function HoloWorks({ slug, onSelect }: Props) {
   const project = getProject(slug ?? undefined) ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
-  const ringRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const initial = Math.max(0, projects.findIndex((p) => p.slug === slug));
   const target = useRef(initial);
@@ -40,25 +38,26 @@ export function HoloWorks({ slug, onSelect }: Props) {
   const [cardW, setCardW] = useState(220);
   const frontRef = useRef(front);
 
-  // card size from the panel width
+  // card size from the hologram's box (the ring floats in a short band above the palm)
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width;
       const h = e.contentRect.height;
-      setCardW(Math.round(Math.max(150, Math.min(250, w * 0.21, h * 0.56))));
+      setCardW(Math.round(Math.max(150, Math.min(260, w * 0.25, (h - 70) / 1.32))));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // spring the ring toward its target; write transforms directly (no re-render per frame)
+  // spring the ring toward its target; write transforms directly (no re-render per frame).
+  // The ring is drawn as an orbit seen from slightly above: the front card faces you, the
+  // neighbours swing out and back only a little (so they stay readable), the far ones fade.
   useEffect(() => {
     let raf = 0;
     let vel = 0;
     let last = 0;
-    const radius = (cardW / (2 * Math.tan(Math.PI / N))) * 1.5;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
@@ -75,14 +74,22 @@ export function HoloWorks({ slug, onSelect }: Props) {
         }
       }
       const r = rot.current;
-      if (ringRef.current) ringRef.current.style.transform = `translateZ(${-radius}px) rotateY(${-r * STEP}deg)`;
       cardRefs.current.forEach((el, i) => {
         if (!el) return;
-        const ang = ((i - r) * STEP * Math.PI) / 180;
-        const c = Math.cos(ang); // 1 = front, -1 = back
-        el.style.transform = `rotateY(${i * STEP}deg) translateZ(${radius}px)`;
-        el.style.opacity = String(0.18 + 0.82 * Math.max(0, (c + 0.35) / 1.35) ** 1.6);
-        el.style.setProperty('--front', String(Math.max(0, c) ** 6));
+        const o = mod(i - r + N / 2, N) - N / 2; // signed slot offset, 0 = front
+        const ao = Math.abs(o);
+        const sg = Math.sign(o);
+        const x = sg * cardW * (0.9 * Math.min(ao, 1) + 0.5 * Math.max(0, Math.min(ao, 2) - 1) - 0.25 * Math.max(0, ao - 2));
+        const y = -cardW * 0.07 * Math.min(ao, 2.5);
+        const z = -cardW * 0.55 * ao;
+        const ry = -sg * Math.min(34, ao * 24);
+        const sc = 1 - Math.min(ao, 2.5) * 0.1;
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${ry.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+        el.style.opacity = String(Math.max(0, Math.min(1, ao <= 1 ? 1 - ao * 0.1 : 0.9 - (ao - 1) * 0.62)));
+        el.style.filter = ao > 1.2 ? `blur(${Math.min(2, (ao - 1.2) * 1.6).toFixed(2)}px)` : '';
+        el.style.zIndex = String(100 - Math.round(ao * 10));
+        el.style.visibility = ao > 2.9 ? 'hidden' : '';
+        el.style.setProperty('--front', String(Math.max(0, 1 - ao) ** 2));
       });
       const f = mod(Math.round(r), N);
       if (f !== frontRef.current) {
@@ -161,7 +168,7 @@ export function HoloWorks({ slug, onSelect }: Props) {
           onPointerCancel={onUp}
           onWheel={onWheel}
         >
-          <div className="hworks__ring" ref={ringRef}>
+          <div className="hworks__ring">
             {projects.map((p, i) => (
               <button
                 key={p.slug}

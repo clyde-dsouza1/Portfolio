@@ -14,6 +14,8 @@ export const CAP_STRIDE = 10;
 /** Box layout: cx cy cz  ux(3) uy(3) uz(3)  hx hy hz  round */
 export const BOX_STRIDE = 16;
 export const MAX_CAPS = 32;
+/** The first FOREARM_CAPS capsules of a scene are the forearm (faded toward the frame edge). */
+export const FOREARM_CAPS = 2;
 
 export type Scene = {
   caps: Float32Array;
@@ -112,15 +114,16 @@ type FingerSpec = {
 };
 
 const FINGERS: FingerSpec[] = [
-  { key: 'index', base: [0.31, 0.97, 0], splay: -5, sign: -1, len: [0.43, 0.265, 0.2], r: [0.083, 0.076, 0.071, 0.067] },
-  { key: 'middle', base: [0.1, 1.0, 0], splay: -1, sign: -1, len: [0.48, 0.3, 0.22], r: [0.086, 0.079, 0.073, 0.069] },
-  { key: 'ring', base: [-0.115, 0.98, 0], splay: 4, sign: 1, len: [0.445, 0.275, 0.205], r: [0.081, 0.074, 0.069, 0.065] },
-  { key: 'pinky', base: [-0.31, 0.92, 0], splay: 10, sign: 1, len: [0.35, 0.215, 0.17], r: [0.07, 0.064, 0.06, 0.057] },
+  // full, rounded fingers that nearly touch at the knuckles (small slots open toward the tips)
+  { key: 'index', base: [0.305, 0.97, 0], splay: -5, sign: -1, len: [0.43, 0.265, 0.2], r: [0.1, 0.093, 0.088, 0.084] },
+  { key: 'middle', base: [0.1, 1.0, 0], splay: -1, sign: -1, len: [0.48, 0.3, 0.22], r: [0.102, 0.095, 0.09, 0.086] },
+  { key: 'ring', base: [-0.11, 0.98, 0], splay: 4, sign: 1, len: [0.445, 0.275, 0.205], r: [0.097, 0.09, 0.085, 0.081] },
+  { key: 'pinky', base: [-0.305, 0.925, 0], splay: 10, sign: 1, len: [0.35, 0.215, 0.17], r: [0.085, 0.079, 0.075, 0.071] },
 ];
 
 const THUMB_BASE: [number, number, number] = [0.24, 0.17, 0.02];
 const THUMB_LEN: [number, number, number] = [0.37, 0.29, 0.23];
-const THUMB_R: [number, number, number, number] = [0.118, 0.094, 0.085, 0.077];
+const THUMB_R: [number, number, number, number] = [0.132, 0.11, 0.1, 0.09];
 
 /** Palm: rounded box centred at y 0.52, half extents (before rounding) + rounding radius. */
 const PALM_C: [number, number, number] = [0.0, 0.52, 0];
@@ -194,6 +197,10 @@ function capHand(s: Scene, rot: M3, a: ArrayLike<number>, b: ArrayLike<number>, 
 
 const pA = new Float64Array(3);
 const pB = new Float64Array(3);
+const kA = new Float64Array(3);
+const fr4: [number, number, number, number] = [0, 0, 0, 0];
+const sat = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const kB = new Float64Array(3);
 
 /** Walk a 3-segment chain from `base` with initial orientation M, flexing about local x. */
 function chain(s: Scene, slot: number, base: ArrayLike<number>, curl: [number, number, number], len: [number, number, number], r: [number, number, number, number]) {
@@ -248,14 +255,26 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
   mul(W, F, setRotX(R, w.pitch));
 
   // forearm stub + wrist
+  // two side-by-side capsules: a flattened, oval forearm that tapers into a real wrist
+  // (one fat capsule bulged toward the camera and left a shelf under the palm heel)
   gHandPart = false;
-  capHand(s, F, [0, -3.2, -0.01], [0, -0.05, -0.01], 0.3, 0.232);
+  capHand(s, F, [0.1, -3.2, -0.04], [0.085, -0.02, -0.035], 0.22, 0.17);
+  capHand(s, F, [-0.1, -3.2, -0.04], [-0.085, -0.02, -0.035], 0.22, 0.165);
   gHandPart = true;
+
+  // a finger held straight while its neighbours are folded (pointing, peace, call-me) reads
+  // thicker: it is the subject of the gesture and must not look like a thin stick
+  let folded = 0;
+  for (let i = 0; i < FINGERS.length; i++) folded += sat((pose[FINGERS[i].key].curl[0] + pose[FINGERS[i].key].curl[1] - 70) / 90);
 
   // fingers
   for (let i = 0; i < FINGERS.length; i++) {
     const f = FINGERS[i];
     const pf: Finger = pose[f.key];
+    const straight = 1 - sat((pf.curl[0] + pf.curl[1] - 30) / 60);
+    const others = sat((folded - (1 - straight)) / 2.2);
+    const boost = 1 + 0.2 * straight * others;
+    fr4[0] = f.r[0] * boost; fr4[1] = f.r[1] * boost; fr4[2] = f.r[2] * boost; fr4[3] = f.r[3] * boost;
     // fingers converge slightly toward the middle as they curl
     const conv = (pf.curl[0] + pf.curl[1]) * 0.03 * -f.sign * (f.key === 'middle' ? 0 : 1);
     setRotZ(M, f.splay + f.sign * pf.spread + conv);
@@ -263,7 +282,16 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
     const k = Math.max(0, pf.curl[0]) / 90;
     const bx = f.base[0], by = f.base[1] - 0.03 * k, bz = f.base[2] - 0.015 * k;
     pA[0] = bx; pA[1] = by; pA[2] = bz;
-    chain(s, i + 1, pA, pf.curl, f.len, f.r);
+    chain(s, i + 1, pA, pf.curl, f.len, fr4);
+    // knuckle head: when the finger folds, the metacarpal head rises on the back of the hand
+    // (a fist / pointing hand seen from behind gets its row of bumps)
+    const kn = Math.min(1, Math.max(0, (pf.curl[0] - 25) / 50));
+    if (kn > 0.02) {
+      const kr = f.r[0] * (0.55 + 0.3 * kn);
+      kA[0] = bx; kA[1] = by - 0.02; kA[2] = -0.05 - 0.065 * kn;
+      kB[0] = bx; kB[1] = by + 0.025 * kn; kB[2] = kA[2] + 0.015;
+      capHand(s, W, kA, kB, kr, kr * 0.95);
+    }
   }
 
   // thumb: abduct in palm plane, tilt forward with opposition, twist so flexion swings across the palm

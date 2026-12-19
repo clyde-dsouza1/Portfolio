@@ -32,8 +32,8 @@ export function useNoticeInView(ref: RefObject<HTMLElement | null>, id: string, 
   }, [ref, id, text, threshold]);
 }
 
-const SHOW_MS = 4200;
-const OUT_MS = 340;
+const SHOW_MS = 2800;
+const OUT_MS = 280;
 
 export function NoticeToast() {
   const queue = useRef<Notice[]>([]);
@@ -68,7 +68,7 @@ export function NoticeToast() {
       {current && (
         <div className={`notice ${leaving ? 'is-out' : ''}`} key={current.id}>
           <span className="notice__bar" aria-hidden="true">
-            SYSTEM.MSG
+            SYS
           </span>
           <p className="notice__body">
             <b className="notice__head">&gt; Notice.</b> {current.text}

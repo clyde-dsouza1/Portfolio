@@ -12,12 +12,15 @@
      brightness moves clearly past the current step, so a nearly still hand
      doesn't shimmer.
    ------------------------------------------------------------------ */
-import { BOX_STRIDE, CAP_STRIDE, type Scene } from './skeleton';
+import { BOX_STRIDE, CAP_STRIDE, FOREARM_CAPS, type Scene } from './skeleton';
 
-/** Brightness ramp, sparse -> dense. Round glyphs only (no $ S X 4 spikes). */
-export const RAMP = ' .·:;~cosaeO0@';
+/**
+ * Brightness ramp, sparse -> dense. Reads as TONE first (no letter noise like s a e c),
+ * rounded symbols only: dots, soft bars, rings, solid rounds.
+ */
+export const RAMP = ' .·:;~+oO0@';
 /** Number of grey tones (1 = dimmest falloff … TONES = brightest white). 0 = empty cell. */
-export const TONES = 6;
+export const TONES = 8;
 /** Every glyph the renderer can emit (for glyph atlases). */
 export const GLYPHS = RAMP.slice(1) + "()/\\'°o,_`|~%#$";
 
@@ -61,7 +64,7 @@ let PAD = K + 0.01;
 const PILLOW = 0.085;
 
 /* key light: mostly frontal, a little from the upper right (rounded columns, no half-dark fingers) */
-const LX = 0.28, LY = 0.42, LZ = 0.86;
+const LX = 0.16, LY = 0.36, LZ = 0.92;
 const LN = 1 / Math.hypot(LX, LY, LZ);
 const lx = LX * LN, ly = LY * LN, lz = LZ * LN;
 /* half vector for the specular streak (viewer at +z) */
@@ -75,7 +78,7 @@ const CREASES: number[][] = [
   [0.37, 0.15, 0.16, 0.1, -0.08, 0.04, -0.37, -0.05],
   [0.35, 0.13, 0.19, 0.03, 0.12, -0.13, 0.12, -0.29, 0.17, -0.45],
 ];
-const CREASE_W = 0.024;
+const CREASE_W = 0.02;
 
 function creaseAt(x: number, y: number): number {
   let best = 1e9;
@@ -97,33 +100,35 @@ function creaseAt(x: number, y: number): number {
 /** Live-tunable shading constants (exported for the dev harness). */
 export const TUNE = {
   /** wrap-lighting amount (0 = lambert, 1 = fully wrapped). */
-  wrap: 0.45,
-  ambient: 0.18,
+  wrap: 0.4,
+  ambient: 0.2,
   /** how much the edge (grazing normal) thins the glyphs. */
-  edgeThin: 0.62,
+  edgeThin: 0.55,
   /** rim glow strength on tone. */
-  rim: 0.55,
+  rim: 0.4,
   /** glyph hysteresis in ramp steps. */
   hyst: 0.7,
   /** max brightness mapped to the ramp (keeps the densest glyphs rare). */
-  gain: 0.84,
+  gain: 0.88,
   /** gamma on brightness → glyph index. */
-  gamma: 1.2,
+  gamma: 1.0,
   /** body brightness → tone (keeps the body grey so rims/highlights read as white accents). */
-  body: 0.7,
+  body: 0.84,
   /** world y where the forearm starts / finishes fading out. */
-  fadeTop: -0.08,
-  fadeBottom: -0.8,
+  fadeTop: -0.04,
+  fadeBottom: -0.55,
   /** share of facing-ratio relief vs key light. */
-  relief: 0.7,
-  spec: 0.6,
+  relief: 0.5,
+  spec: 0.75,
   specPow: 60,
+  /** ambient-occlusion strength. */
+  ao: 1,
   /** palm hollow darkening. */
-  cup: 0.45,
+  cup: 0.2,
   /** finger joint crease darkening (0 = off). */
   joint: 0.4,
   /** palm crease darkening (0 = off). */
-  crease: 0.42,
+  crease: 0.38,
 };
 
 /* ---- persistent buffers (grown on demand) ---- */
@@ -347,7 +352,7 @@ export function renderCells(scene: Scene, cols: number, rows: number, view: View
       if (!cheap) {
         const a1 = sdf(wx + nx * aoE1, wy + ny * aoE1, z + nz * aoE1);
         const a2 = sdf(wx + nx * aoE2, wy + ny * aoE2, z + nz * aoE2);
-        ao = 1 - 3.0 * ((aoE1 - a1) + 0.5 * (aoE2 - a2));
+        ao = 1 - 3.0 * T.ao * ((aoE1 - a1) + 0.5 * (aoE2 - a2));
         if (ao < 0) ao = 0; else if (ao > 1) ao = 1;
       }
 
@@ -417,7 +422,7 @@ export function renderCells(scene: Scene, cols: number, rows: number, view: View
       if (ndh < 0) ndh = 0;
       const sp = Math.pow(ndh, T.specPow) * T.spec * ao * (1 - 0.9 * cup);
       b *= 1 - T.cup * cup;
-      b += sp * 0.18;
+      b += sp * 0.3;
       b *= 1 - T.edgeThin * (1 - ef);
       b *= 1 - crease;
       if (b > 1) b = 1;
@@ -426,8 +431,8 @@ export function renderCells(scene: Scene, cols: number, rows: number, view: View
       const rim = rimB * rimB * rimB;
       let t = b * T.body + rim * T.rim * (0.5 + 0.5 * ao) + sp * 0.7;
       if (t > 1) t = 1;
-      // the forearm (capsule 0) fades out toward the bottom edge
-      if (nearJ === 0 && wy < T.fadeTop) {
+      // the forearm fades out toward the bottom edge
+      if (nearJ >= 0 && nearJ < FOREARM_CAPS && wy < T.fadeTop) {
         let fd = (wy - T.fadeBottom) / (T.fadeTop - T.fadeBottom);
         if (fd < 0) fd = 0;
         fd = fd * fd * (3 - 2 * fd);
@@ -521,8 +526,9 @@ function compose(cols: number, rows: number, invert: boolean, noHy: boolean) {
         else if (r < rows - 1 && sHit[ib + cols] === 1 && sZ[ib + cols] - z > DEPTH_EDGE) edge = true;
         if (Math.abs(sZ[it] - sZ[ib]) > DEPTH_EDGE) edge = true;
         if (edge) {
-          b *= 0.25;
-          tv *= 0.35;
+          // a soft groove, not a hole: heavy darkening here shredded folded fingers into dots
+          b *= 0.6;
+          tv *= 0.6;
         }
         if (invert) {
           // negative: the body becomes empty space, rim and occlusion edges become ink
@@ -586,4 +592,9 @@ function compose(cols: number, rows: number, invert: boolean, noHy: boolean) {
       TN[i] = tone;
     }
   }
+}
+
+/** Dev probe: raw per-sample buffers of the last render (top/bottom half-cells, row-major). */
+export function debugBuffers() {
+  return { hit: sHit, b: sB, t: sT, z: sZ, nx: sNx, ny: sNy, nz: sNz, cols: cells.cols, rows: cells.rows };
 }

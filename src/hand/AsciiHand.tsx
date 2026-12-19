@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HandController } from './animator';
 import { handBus, type HandDriver, type PalmAnchor } from './bus';
 import { REST_POSE } from './gestures';
-import { GLYPHS, TONES, cellsToText, renderAscii, renderCells, type Cells, type View } from './render';
+import { GLYPHS, TONES, TUNE, cellsToText, debugBuffers, renderAscii, renderCells, type Cells, type View } from './render';
 import { buildScene, createScene } from './skeleton';
 import './hand.css';
 
@@ -33,14 +33,14 @@ const FILE = 'hand2.txt';
 /** Line height of a cell, relative to the font size. */
 const LINE = 1.16;
 /** World units the container height covers (palm height = 1), and minimum world width. */
-const VIEW_H = 3.0;
-const VIEW_W = 2.6;
+const VIEW_H = 2.62;
+const VIEW_W = 1.9;
 /** World y at the bottom edge of the view: the forearm enters from below it. */
-const VIEW_BOTTOM = -0.72;
+const VIEW_BOTTOM = -0.3;
 const VIEW_CX = 0.02;
 
-/** Brightest → dimmest greys (tone TONES … 1). */
-const HI = 0xf2, LO = 0x5a;
+/** Brightest → dimmest greys (tone TONES … 1). Highlights are pure white on black. */
+const HI = 0xff, LO = 0x4c;
 
 function autoCols(width: number): number {
   if (width < 360) return 48;
@@ -69,6 +69,16 @@ function readFont(el: HTMLElement): string {
   return hand || mono || 'monospace';
 }
 
+/**
+ * Variable-font axes for the glyphs. Canvas text has no API for them, but Chrome/Edge/Safari
+ * apply the canvas ELEMENT's computed font-variation-settings while it is in the document.
+ * Recursive with MONO 1 + CASL 1 is the soft, rounded monospace the brief asks for.
+ */
+function readAxes(el: HTMLElement): string {
+  const cs = getComputedStyle(el);
+  return cs.getPropertyValue('--mono-casual').trim() || "'MONO' 1, 'CASL' 1";
+}
+
 type Atlas = {
   canvas: HTMLCanvasElement;
   /** char code -> column (-1 = not in atlas) */
@@ -82,33 +92,44 @@ type Atlas = {
 function toneColor(k: number, inverted: boolean): string {
   // k: 1..TONES
   const u = (k - 1) / (TONES - 1);
-  const g = inverted ? Math.round(0x8a - u * 0x7a) : Math.round(LO + (HI - LO) * Math.pow(u, 0.9));
+  const g = inverted ? Math.round(0x8a - u * 0x7a) : Math.round(LO + (HI - LO) * Math.pow(u, 1.1));
   return `rgb(${g},${g},${g})`;
 }
 
-function buildAtlas(font: string, fs: number, cw: number, ch: number, dpr: number, inverted: boolean): Atlas {
+function buildAtlas(font: string, axes: string, fs: number, cw: number, ch: number, dpr: number, inverted: boolean): Atlas {
   const glyphs = Array.from(GLYPHS);
-  const pad = Math.ceil(fs * 0.4 * dpr);
+  const pad = Math.ceil(fs * 0.75 * dpr);
   const sw = Math.ceil(cw * dpr) + pad * 2;
   const sh = Math.ceil(ch * dpr) + pad * 2;
   const canvas = document.createElement('canvas');
   canvas.width = sw * glyphs.length;
   canvas.height = sh * TONES;
+  // attached (invisibly) while drawing so the variation axes apply
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = `position:fixed;left:-99999px;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;font-variation-settings:${axes}`;
+  document.body.appendChild(canvas);
   const ctx = canvas.getContext('2d')!;
   ctx.font = `${fs * dpr}px ${font}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const col = new Int16Array(65536).fill(-1);
   for (let t = 1; t <= TONES; t++) {
+    const u = (t - 1) / (TONES - 1);
+    // brighter tones are drawn heavier and a touch larger: the lit core reads as solid volume,
+    // the falloff stays light and airy
+    const wght = inverted ? 500 : Math.round(380 + 420 * u);
+    const size = fs * (1 + 0.1 * u) * dpr;
+    ctx.font = `${wght} ${size}px ${font}`;
     ctx.fillStyle = toneColor(t, inverted);
-    const glow = !inverted && t >= TONES - 1;
-    ctx.shadowColor = glow ? `rgba(242,242,242,${t === TONES ? 0.55 : 0.3})` : 'transparent';
-    ctx.shadowBlur = glow ? fs * 0.45 * dpr : 0;
+    const glow = !inverted && t >= TONES - 2;
+    ctx.shadowColor = glow ? `rgba(255,255,255,${t === TONES ? 0.7 : t === TONES - 1 ? 0.42 : 0.22})` : 'transparent';
+    ctx.shadowBlur = glow ? fs * (t === TONES ? 0.6 : 0.4) * dpr : 0;
     for (let i = 0; i < glyphs.length; i++) {
       col[glyphs[i].charCodeAt(0)] = i;
       ctx.fillText(glyphs[i], i * sw + sw / 2, (t - 1) * sh + sh / 2 + fs * 0.04 * dpr);
     }
   }
+  canvas.remove();
   return { canvas, col, sw, sh, pad };
 }
 
@@ -163,14 +184,19 @@ export function AsciiHand(props: Props) {
     let atlas: Atlas | null = null;
     let atlasKey = '';
     let dpr = 1;
-    let rect = { left: 0, top: 0 };
+    /** canvas client rect origin + the CSS transform scale applied by ancestors (stage zoom) */
+    let rect = { left: 0, top: 0, k: 1 };
     let rendered = false;
     let lastCells: Cells | null = null;
+    /** set when layout() reallocated the backing store (the canvas is blank until redrawn) */
+    let sized = false;
 
     /* ---- layout: grid + world mapping from the container ---- */
     const layout = () => {
       const P = propsRef.current;
       const font = readFont(root);
+      const axes = readAxes(root);
+      canvas.style.fontVariationSettings = axes;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       // measure the advance of the actual font
       ctx.font = `100px ${font}`;
@@ -206,15 +232,21 @@ export function AsciiHand(props: Props) {
         offY: (h - rows * ch) / 2,
         yBottom: VIEW_BOTTOM,
       };
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      // only touch the backing store when its size really changes (assigning width/height
+      // clears the canvas, even to the same value)
+      const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+        sized = true;
+      }
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       canvas.style.left = `${-bx}px`;
       canvas.style.top = `${-bt}px`;
-      const key = `${font}|${fs}|${dpr}|${invertRef.current ? 1 : 0}`;
+      const key = `${font}|${axes}|${fs}|${dpr}|${invertRef.current ? 1 : 0}`;
       if (key !== atlasKey) {
-        atlas = buildAtlas(font, fs, cw, ch, dpr, invertRef.current);
+        atlas = buildAtlas(font, axes, fs, cw, ch, dpr, invertRef.current);
         atlasKey = key;
       }
       if (P.chrome) {
@@ -226,15 +258,18 @@ export function AsciiHand(props: Props) {
 
     const readRect = () => {
       const r = canvas.getBoundingClientRect();
-      rect = { left: r.left, top: r.top };
+      // ancestors may scale the hand with a CSS transform: client px = layout px * k
+      const k = L && L.w > 0 && r.width > 0 ? r.width / L.w : 1;
+      rect = { left: r.left, top: r.top, k };
     };
 
     /* world <-> client */
-    const toClientX = (wx: number) => rect.left + L!.w / 2 + (wx - VIEW_CX) / L!.wpp;
-    const toClientY = (wy: number) => rect.top + L!.h - (wy - L!.yBottom) / L!.wpp;
+    const toClientX = (wx: number) => rect.left + (L!.w / 2 + (wx - VIEW_CX) / L!.wpp) * rect.k;
+    const toClientY = (wy: number) => rect.top + (L!.h - (wy - L!.yBottom) / L!.wpp) * rect.k;
     ctrl.toWorld = (x, y) => {
       if (!L) return { x: 0, y: 1 };
-      return { x: VIEW_CX + (x - rect.left - L.w / 2) * L.wpp, y: L.yBottom + (L.h - (y - rect.top)) * L.wpp };
+      const k = rect.k || 1;
+      return { x: VIEW_CX + ((x - rect.left) / k - L.w / 2) * L.wpp, y: L.yBottom + (L.h - (y - rect.top) / k) * L.wpp };
     };
 
     const view = (): View => {
@@ -327,9 +362,14 @@ export function AsciiHand(props: Props) {
       if (reduced) drawNow();
     };
 
+    // ResizeObserver callbacks run AFTER this frame's rAF and BEFORE paint: a resized canvas
+    // would be presented blank. Redraw synchronously from the last frame (no time step) so a
+    // continuously resizing container (CSS transitions) never flashes an empty frame.
     relayoutRef.current = () => {
+      sized = false;
       layout();
       if (!raf) drawNow();
+      else if (sized || rendered) render(fr);
     };
     applyInvertRef.current = () => {
       atlasKey = '';
@@ -420,7 +460,7 @@ export function AsciiHand(props: Props) {
           dx: vx,
           dy: vy,
           open: ctrl.open,
-          size: (0.68 * pl[9]) / L.wpp,
+          size: ((0.68 * pl[9]) / L.wpp) * rect.k,
           tips,
           section: ctrl.section,
         };
@@ -430,7 +470,7 @@ export function AsciiHand(props: Props) {
 
     // dev-only hook for visual test harnesses
     if (import.meta.env.DEV) {
-      (root as unknown as { __hand?: unknown }).__hand = { ctrl, scene, text: () => (lastCells ? cellsToText(lastCells) : '') };
+      (root as unknown as { __hand?: unknown }).__hand = { ctrl, scene, tune: TUNE, buf: debugBuffers, text: () => (lastCells ? cellsToText(lastCells) : '') };
     }
 
     sync();

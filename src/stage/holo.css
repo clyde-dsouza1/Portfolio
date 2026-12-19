@@ -12,6 +12,7 @@
   border-radius: 20px;
   transform-origin: var(--ox) var(--oy);
   isolation: isolate;
+  transition: top 0.5s var(--out), height 0.5s var(--out), left 0.5s var(--out), width 0.5s var(--out);
   text-shadow:
     -0.5px 0 rgba(255, 90, 140, 0.28),
     0.5px 0 rgba(90, 220, 255, 0.32),
@@ -174,6 +175,52 @@
   100% { transform: scale(0.02, 0.01); opacity: 0; filter: brightness(2.4) blur(2px); }
 }
 
+/* each section also leaves its own way (the reverse of how it arrived) */
+.holo--home.is-out {
+  transform-origin: 100% var(--oy);
+  animation: home-out 0.34s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
+}
+@keyframes home-out {
+  0% { transform: none; filter: none; }
+  45% { transform: scale(0.02, 1); opacity: 1; filter: brightness(2.6); }
+  100% { transform: scale(0.01, 0.2); opacity: 0; filter: brightness(3); }
+}
+.holo--works.is-out {
+  transform-origin: 50% 100%;
+  animation: works-out 0.34s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
+}
+@keyframes works-out {
+  0% { transform: none; filter: none; }
+  45% { transform: translateY(4%) scale(1, 0.012); opacity: 1; filter: brightness(2.6); }
+  100% { transform: translateY(30%) scale(0.12, 0.01); opacity: 0; }
+}
+.holo--skills.is-out {
+  animation: skills-out 0.32s steps(8, end) forwards;
+}
+@keyframes skills-out {
+  from { clip-path: inset(0 0 0 0 round 20px); filter: none; }
+  to { clip-path: inset(100% 0 0 0 round 20px); filter: brightness(2.2); }
+}
+.holo--about.is-out {
+  transform-origin: 0 var(--oy);
+  animation: about-out 0.34s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
+}
+@keyframes about-out {
+  0% { transform: none; filter: none; }
+  50% { transform: scale(0.004, 1); opacity: 1; filter: brightness(3); }
+  100% { transform: scale(0.004, 0.06); opacity: 0; }
+}
+.holo--contact.is-out {
+  transform-origin: 50% 60%;
+  animation: contact-out 0.34s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
+}
+@keyframes contact-out {
+  0% { transform: none; filter: none; }
+  45% { transform: scale(1, 0.006); opacity: 1; filter: brightness(3); }
+  80% { transform: scale(0.015, 0.006); opacity: 1; filter: brightness(4); }
+  100% { transform: scale(0.015, 0.006); opacity: 0; }
+}
+
 /* ================================================================
    HOME — unrolls leftward out of the palm like a title card
    ================================================================ */
@@ -304,6 +351,7 @@
   position: relative;
   width: var(--cw);
   height: calc(var(--cw) * 1.28);
+  margin-bottom: calc(var(--cw) * 0.1);
   transform-style: preserve-3d;
 }
 .wcard {
@@ -314,9 +362,11 @@
   flex-direction: column;
   gap: 6px;
   padding: 16px 16px 14px;
-  border: 1px solid rgba(var(--holo-rgb), calc(0.22 + var(--front) * 0.55));
+  border: 1px solid rgba(var(--holo-rgb), calc(0.3 + var(--front) * 0.5));
   border-radius: 18px;
-  background: rgba(130, 205, 240, calc(0.035 + var(--front) * 0.07));
+  background:
+    linear-gradient(rgba(130, 205, 240, calc(0.05 + var(--front) * 0.06)), rgba(130, 205, 240, calc(0.05 + var(--front) * 0.06))),
+    rgba(5, 8, 10, 0.86);
   box-shadow: 0 0 calc(var(--front) * 34px) rgba(120, 210, 255, 0.28), inset 0 0 30px rgba(120, 210, 255, 0.05);
   color: var(--holo);
   text-align: left;
@@ -421,6 +471,26 @@
 }
 .hworks__nav .rbtn {
   font-size: 16px;
+}
+/* no slab behind the ring: just a faint column of light rising from the palm + corner brackets */
+.holo--works .holo__frame,
+.holo--skills .holo__frame,
+.holo--contact .holo__frame {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.holo--works .holo__frame {
+  border-color: rgba(var(--holo-rgb), 0.12);
+  background: linear-gradient(0deg, rgba(var(--holo-rgb), 0.07), rgba(var(--holo-rgb), 0.015) 70%, transparent);
+  box-shadow: none;
+}
+.holo--works .holo__frame::after {
+  opacity: 0.5;
+}
+.holo--contact .holo__frame {
+  background:
+    radial-gradient(120% 80% at 50% 110%, rgba(var(--holo-rgb), 0.1), transparent 60%),
+    rgba(4, 7, 9, 0.78);
 }
 /* build: wireframes first, then the cards fill */
 .holo--works.is-in .wcard {
@@ -619,7 +689,9 @@
   to { clip-path: inset(0 0 0 0 round 20px); filter: none; }
 }
 .holo--skills .holo__frame {
-  background: linear-gradient(0deg, rgba(var(--holo-rgb), 0.07), rgba(var(--holo-rgb), 0.02) 60%), rgba(4, 7, 9, 0.88);
+  border-color: rgba(var(--holo-rgb), 0.14);
+  background: linear-gradient(0deg, rgba(var(--holo-rgb), 0.08), rgba(var(--holo-rgb), 0.02) 60%), rgba(4, 7, 9, 0.55);
+  box-shadow: none;
 }
 .hskills {
   container-type: inline-size;
@@ -1110,6 +1182,10 @@
   0% { transform: translateY(20%) scale(0.12, 0.01); opacity: 0; }
   40% { transform: translateY(0) scale(1, 0.012); opacity: 1; filter: brightness(2.5); }
   100% { transform: none; filter: none; }
+}
+.holo--mobile.is-out {
+  transform-origin: 50% 100%;
+  animation: works-out 0.34s cubic-bezier(0.6, 0, 0.9, 0.4) forwards;
 }
 .holo--mobile {
   border-radius: 18px;
