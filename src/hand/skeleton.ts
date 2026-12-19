@@ -9,7 +9,7 @@ import type { Finger, Pose } from './types';
 
 const D2R = Math.PI / 180;
 
-/** Floats per capsule: ax ay az  bax bay baz  invLenSq  ra  (rb-ra)  pad */
+/** Floats per capsule: ax ay az  bax bay baz  invLenSq  ra  (rb-ra)  crease (0 none, 1 base crease, 2 joint crease) */
 export const CAP_STRIDE = 10;
 /** Box layout: cx cy cz  ux(3) uy(3) uz(3)  hx hy hz  round */
 export const BOX_STRIDE = 16;
@@ -19,22 +19,47 @@ export type Scene = {
   caps: Float32Array;
   nCaps: number;
   box: Float32Array;
+  /** Fingertip positions (camera space), thumb→pinky, xyz each (15 floats). */
+  tips: Float32Array;
+  /** Knuckle (MCP / thumb CMC) positions, thumb→pinky, xyz each (15 floats). */
+  bases: Float32Array;
+  /**
+   * Palm frame in camera space: [0..2] palm centre on the palm surface, [3..5] palm normal
+   * (unit, the side the palm faces), [6..8] across-palm axis (unit, pinky→index), [9] scale.
+   */
+  palm: Float32Array;
 };
 
 export function createScene(): Scene {
-  return { caps: new Float32Array(MAX_CAPS * CAP_STRIDE), nCaps: 0, box: new Float32Array(BOX_STRIDE) };
+  return {
+    caps: new Float32Array(MAX_CAPS * CAP_STRIDE),
+    nCaps: 0,
+    box: new Float32Array(BOX_STRIDE),
+    tips: new Float32Array(15),
+    bases: new Float32Array(15),
+    palm: new Float32Array(10),
+  };
 }
 
 export type BuildOpts = {
   /** Uniform scale of the whole hand about the pivot (used for the spin "pop"). */
   scale?: number;
-  /** Extra offset in hand units after scaling. */
+  /** Screen-space offset in hand units, applied last (after the arm rotation). */
   ox?: number;
   oy?: number;
   /** Anisotropic stretch about the hand centre (liquid morph). */
   sx?: number;
   sy?: number;
+  /** In-screen rotation of the whole arm about the elbow pivot (deg, + = counter-clockwise). */
+  armRoll?: number;
+  /** Tilt of the whole arm about the elbow pivot (deg, + = hand leans toward the camera). */
+  armPitch?: number;
+  /** Hand-only in-screen bend about the wrist joint (deg, + = CCW). The forearm stays put. */
+  handRoll?: number;
 };
+
+/** Elbow pivot (hand units, below the frame) that armRoll / armPitch rotate about. */
+export const ELBOW_Y = -1.7;
 
 /* ---------- tiny 3x3 matrix helpers (row-major, Float64Array(9)) ---------- */
 type M3 = Float64Array;
@@ -87,20 +112,21 @@ type FingerSpec = {
 };
 
 const FINGERS: FingerSpec[] = [
-  { key: 'index', base: [0.3, 0.97, 0], splay: -4, sign: -1, len: [0.43, 0.265, 0.195], r: [0.084, 0.077, 0.07, 0.062] },
-  { key: 'middle', base: [0.1, 1.0, 0], splay: -1, sign: -1, len: [0.48, 0.3, 0.215], r: [0.087, 0.08, 0.072, 0.064] },
-  { key: 'ring', base: [-0.11, 0.98, 0], splay: 3, sign: 1, len: [0.445, 0.275, 0.2], r: [0.082, 0.075, 0.068, 0.06] },
-  { key: 'pinky', base: [-0.3, 0.92, 0], splay: 8, sign: 1, len: [0.35, 0.215, 0.165], r: [0.071, 0.065, 0.059, 0.053] },
+  { key: 'index', base: [0.31, 0.97, 0], splay: -5, sign: -1, len: [0.43, 0.265, 0.2], r: [0.083, 0.076, 0.071, 0.067] },
+  { key: 'middle', base: [0.1, 1.0, 0], splay: -1, sign: -1, len: [0.48, 0.3, 0.22], r: [0.086, 0.079, 0.073, 0.069] },
+  { key: 'ring', base: [-0.115, 0.98, 0], splay: 4, sign: 1, len: [0.445, 0.275, 0.205], r: [0.081, 0.074, 0.069, 0.065] },
+  { key: 'pinky', base: [-0.31, 0.92, 0], splay: 10, sign: 1, len: [0.35, 0.215, 0.17], r: [0.07, 0.064, 0.06, 0.057] },
 ];
 
 const THUMB_BASE: [number, number, number] = [0.24, 0.17, 0.02];
 const THUMB_LEN: [number, number, number] = [0.37, 0.29, 0.23];
-const THUMB_R: [number, number, number, number] = [0.118, 0.092, 0.082, 0.07];
+const THUMB_R: [number, number, number, number] = [0.118, 0.094, 0.085, 0.077];
 
 /** Palm: rounded box centred at y 0.52, half extents (before rounding) + rounding radius. */
 const PALM_C: [number, number, number] = [0.0, 0.52, 0];
 const PALM_H: [number, number, number] = [0.33, 0.44, 0.006];
 const PALM_ROUND = 0.088;
+const PILLOW_Z = 0.04;
 
 /** Pivot for the global scale pop (roughly the hand's centre). */
 const PIVOT_Y = 0.8;
@@ -110,6 +136,8 @@ const W = m3(); // wrist (hand) rotation
 const F = m3(); // forearm rotation
 const M = m3();
 const M0 = m3();
+const A = m3(); // arm rotation (about the elbow pivot)
+const WA = m3(); // A * W (palm orientation in camera space)
 const R = m3();
 const T1 = m3();
 const v = new Float64Array(3);
@@ -117,15 +145,28 @@ const v = new Float64Array(3);
 let gScale = 1, gOx = 0, gOy = 0, gWx = 0, gWy = 0, gSx = 1, gSy = 1;
 /** Roll pivots about the palm centre (keeps rolled gestures in frame). */
 const ROLL_PIVOT_Y = 0.55;
+/* hand-only bend about the wrist joint */
+let gCrease = 0;
+let gHandPart = true, gHrC = 1, gHrS = 0, gJx = 0, gJy = 0;
+const HR = m3();
 
 /** hand space point -> camera space, via rotation `rot`, written into v. */
 function xf(rot: M3, x: number, y: number, z: number) {
   const X = rot[0] * x + rot[1] * y + rot[2] * z;
   const Y = rot[3] * x + rot[4] * y + rot[5] * z;
   const Z = rot[6] * x + rot[7] * y + rot[8] * z;
-  v[0] = X * gScale * gSx + gWx + gOx;
-  v[1] = (Y - PIVOT_Y) * gScale * gSy + PIVOT_Y + gWy + gOy;
-  v[2] = Z * gScale;
+  let x1 = X * gScale * gSx + gWx;
+  let y1 = (Y - PIVOT_Y) * gScale * gSy + PIVOT_Y + gWy;
+  if (gHandPart && (gHrS !== 0 || gHrC !== 1)) {
+    const rx = x1 - gJx, ry = y1 - gJy;
+    x1 = gJx + gHrC * rx - gHrS * ry;
+    y1 = gJy + gHrS * rx + gHrC * ry;
+  }
+  y1 -= ELBOW_Y;
+  const z1 = Z * gScale;
+  v[0] = A[0] * x1 + A[1] * y1 + A[2] * z1 + gOx;
+  v[1] = A[3] * x1 + A[4] * y1 + A[5] * z1 + ELBOW_Y + gOy;
+  v[2] = A[6] * x1 + A[7] * y1 + A[8] * z1;
 }
 
 function pushCap(s: Scene, ax: number, ay: number, az: number, bx: number, by: number, bz: number, ra: number, rb: number) {
@@ -139,7 +180,7 @@ function pushCap(s: Scene, ax: number, ay: number, az: number, bx: number, by: n
   c[o + 6] = l2 > 1e-9 ? 1 / l2 : 0;
   c[o + 7] = ra * gScale;
   c[o + 8] = (rb - ra) * gScale;
-  c[o + 9] = 0;
+  c[o + 9] = gCrease;
   s.nCaps++;
 }
 
@@ -155,17 +196,25 @@ const pA = new Float64Array(3);
 const pB = new Float64Array(3);
 
 /** Walk a 3-segment chain from `base` with initial orientation M, flexing about local x. */
-function chain(s: Scene, base: ArrayLike<number>, curl: [number, number, number], len: [number, number, number], r: [number, number, number, number]) {
+function chain(s: Scene, slot: number, base: ArrayLike<number>, curl: [number, number, number], len: [number, number, number], r: [number, number, number, number]) {
   pA[0] = base[0]; pA[1] = base[1]; pA[2] = base[2];
+  xf(W, pA[0], pA[1], pA[2]);
+  s.bases[slot * 3] = v[0]; s.bases[slot * 3 + 1] = v[1]; s.bases[slot * 3 + 2] = v[2];
   for (let j = 0; j < 3; j++) {
     mul(M, M, setRotX(R, curl[j]));
     const L = len[j];
     pB[0] = pA[0] + M[1] * L;
     pB[1] = pA[1] + M[4] * L;
     pB[2] = pA[2] + M[7] * L;
+    gCrease = j === 0 ? 1 : 2;
     capHand(s, W, pA, pB, r[j], r[j + 1]);
+    gCrease = 0;
     pA[0] = pB[0]; pA[1] = pB[1]; pA[2] = pB[2];
   }
+  // fingertip: the far end of the last segment, nudged out to the skin surface
+  const L = r[3];
+  xf(W, pA[0] + M[1] * L, pA[1] + M[4] * L, pA[2] + M[7] * L);
+  s.tips[slot * 3] = v[0]; s.tips[slot * 3 + 1] = v[1]; s.tips[slot * 3 + 2] = v[2];
 }
 
 /** Build all primitives for `pose` into `s`. No allocations. */
@@ -183,13 +232,25 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
     gWy = w.y + ROLL_PIVOT_Y - c * ROLL_PIVOT_Y;
   }
   s.nCaps = 0;
+  {
+    const hr = (opts?.handRoll ?? 0) * D2R;
+    gHrC = Math.cos(hr);
+    gHrS = Math.sin(hr);
+    // wrist joint (hand-space origin) after offsets
+    gJx = gWx;
+    gJy = -PIVOT_Y * gScale * gSy + PIVOT_Y + gWy;
+    setRotZ(HR, opts?.handRoll ?? 0);
+  }
+  mul(A, setRotZ(T1, opts?.armRoll ?? 0), setRotX(R, opts?.armPitch ?? 0));
 
   // forearm: roll * yaw ; hand: roll * yaw * pitch
   mul(F, setRotZ(T1, w.roll), setRotY(R, w.yaw));
   mul(W, F, setRotX(R, w.pitch));
 
   // forearm stub + wrist
-  capHand(s, F, [0, -1.3, -0.01], [0, -0.05, -0.01], 0.27, 0.235);
+  gHandPart = false;
+  capHand(s, F, [0, -3.2, -0.01], [0, -0.05, -0.01], 0.3, 0.232);
+  gHandPart = true;
 
   // fingers
   for (let i = 0; i < FINGERS.length; i++) {
@@ -202,7 +263,7 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
     const k = Math.max(0, pf.curl[0]) / 90;
     const bx = f.base[0], by = f.base[1] - 0.03 * k, bz = f.base[2] - 0.015 * k;
     pA[0] = bx; pA[1] = by; pA[2] = bz;
-    chain(s, pA, pf.curl, f.len, f.r);
+    chain(s, i + 1, pA, pf.curl, f.len, f.r);
   }
 
   // thumb: abduct in palm plane, tilt forward with opposition, twist so flexion swings across the palm
@@ -214,7 +275,7 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
   mul(M, M, setRotY(R, -(62 - opp * 0.35)));
   // orientation of the metacarpal after CMC flexion (for the web)
   mul(M0, M, setRotX(R, th.curl[0]));
-  chain(s, THUMB_BASE, th.curl, THUMB_LEN, THUMB_R);
+  chain(s, 0, THUMB_BASE, th.curl, THUMB_LEN, THUMB_R);
   // thumb web / thenar flesh: from the palm toward the thumb's MCP joint
   {
     const mx = THUMB_BASE[0] + M0[1] * THUMB_LEN[0];
@@ -239,9 +300,18 @@ export function buildScene(pose: Pose, s: Scene, opts?: BuildOpts): Scene {
   b[0] = v[0]; b[1] = v[1]; b[2] = v[2];
   // local axes in camera space = columns of W
   // (stretch is ignored for the box orientation; it's small and the blob hides it)
-  b[3] = W[0]; b[4] = W[3]; b[5] = W[6];
-  b[6] = W[1]; b[7] = W[4]; b[8] = W[7];
-  b[9] = W[2]; b[10] = W[5]; b[11] = W[8];
+  mul(WA, HR, W);
+  mul(WA, A, WA);
+  b[3] = WA[0]; b[4] = WA[3]; b[5] = WA[6];
+  b[6] = WA[1]; b[7] = WA[4]; b[8] = WA[7];
+  b[9] = WA[2]; b[10] = WA[5]; b[11] = WA[8];
+  // palm frame for the hologram anchor
+  const pl = s.palm;
+  xf(W, 0.02, 0.5, PALM_H[2] + PALM_ROUND + PILLOW_Z);
+  pl[0] = v[0]; pl[1] = v[1]; pl[2] = v[2];
+  pl[3] = WA[2]; pl[4] = WA[5]; pl[5] = WA[8];
+  pl[6] = WA[0]; pl[7] = WA[3]; pl[8] = WA[6];
+  pl[9] = gScale;
   b[12] = PALM_H[0] * gScale * gSx; b[13] = PALM_H[1] * gScale * gSy; b[14] = PALM_H[2] * gScale;
   b[15] = PALM_ROUND * gScale;
   return s;

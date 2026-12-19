@@ -1,4 +1,6 @@
-/* ASCII hand — DOS window. Component-scoped (.ahand*) only. */
+/* ASCII hand. Component-scoped (.ahand*) only.
+   .ahand--chrome = DOS window (own black bg, bars). .ahand--bare = transparent, fills its container.
+   Glyph font: --f-hand, falling back to --f-mono, then monospace (read at runtime). */
 .ahand {
   --ahand-fg: #c9c9c9;
   --ahand-bg: #000;
@@ -8,7 +10,7 @@
   width: 100%;
   background: var(--ahand-bg);
   color: var(--ahand-fg);
-  font-family: var(--f-mono, 'VT323', 'IBM Plex Mono', monospace);
+  font-family: var(--f-hand, var(--f-mono, 'IBM Plex Mono', monospace));
   font-size: var(--ahand-fs);
   line-height: 1;
   overflow: hidden;
@@ -43,11 +45,31 @@
 .ahand__art {
   display: block;
   color: var(--ahand-fg);
-  text-shadow: 0 0 0.35em rgba(201, 201, 201, 0.18);
+  /* sized in px by the engine; never let global resets squash it */
+  max-width: none;
+  max-height: none;
 }
 
-/* faint CRT scanlines over the art */
-.ahand__screen::after {
+.ahand--bare {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: visible;
+  contain: layout;
+}
+.ahand--bare .ahand__screen {
+  position: absolute;
+  inset: 0;
+}
+.ahand--bare .ahand__art {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* faint CRT scanlines over the art (window mode only) */
+.ahand--chrome .ahand__screen::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -74,10 +96,7 @@
   --ahand-fg: #000;
   --ahand-bg: #d9d9d9;
 }
-.ahand[data-inv='1'] .ahand__art {
-  text-shadow: none;
-}
-.ahand[data-inv='1'] .ahand__screen::after {
+.ahand--chrome[data-inv='1'] .ahand__screen::after {
   background: repeating-linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0,

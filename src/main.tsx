@@ -1,10 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import '@fontsource/vt323/latin-400.css';
-import '@fontsource/ibm-plex-mono/latin-400.css';
-import '@fontsource/ibm-plex-mono/latin-500.css';
-import '@fontsource/ibm-plex-mono/latin-700.css';
+// Recursive (variable, all axes): MONO=1 + CASL=1 gives the rounded monospace.
+import '@fontsource-variable/recursive/full.css';
 
 import './styles/tokens.css';
 import './styles/global.css';

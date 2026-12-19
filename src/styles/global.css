@@ -4,79 +4,36 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden; /* one screen: the page itself never scrolls */
+  overscroll-behavior: none;
+  background: var(--bg);
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  background: var(--bg);
-}
-
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-.lenis.lenis-stopped {
-  overflow: hidden;
 }
 
 body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--bg);
   color: var(--fg);
-  font: 400 16px/1.65 var(--f-mono);
+  font: 400 15px/1.6 var(--f-body);
+  font-variation-settings: var(--sans-casual);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-}
-
-/*
- * CRT layer: static scanlines + a soft vignette. One fixed, non-animated
- * gradient pair — cheap to composite, nothing to disable for reduced motion.
- */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-grain);
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%),
-    repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px);
 }
 
 #root {
   position: relative;
-  z-index: var(--z-content);
-}
-
-/*
- * Content column: on desktop (≥1024px) `.hand-col` reserves the right --hand-w for the
- * fixed ASCII-hand window. Sections keep full-bleed backgrounds (the light/dark fields
- * run under the hand window); only their content is pushed left. 0 below 1024px.
- */
-html .hand-col {
-  padding-right: var(--hand-pad);
-}
-
-/*
- * Figure/ground sections: each is its own stacking context so the ambient drift
- * canvas (z-index -1) sits between the field colour and the content. Light fields
- * stack above dark ones so their ragged silhouette edges overlap the neighbours.
- */
-.sect {
-  position: relative;
-  isolation: isolate;
-  z-index: 1;
-}
-.sect.field-light {
-  z-index: 2;
+  height: 100%;
 }
 
 img,
 video,
-svg {
+svg,
+canvas {
   display: block;
   max-width: 100%;
 }
@@ -94,27 +51,39 @@ pre {
   margin: 0;
 }
 
-::selection {
-  background: var(--fg-hi);
-  color: var(--bg);
-}
-
-/* Focus = inverted block, like a DOS cursor on a menu item. */
-:focus-visible {
-  outline: 2px solid var(--fg-hi);
-  outline-offset: 2px;
-}
-a:focus-visible,
-button:focus-visible {
-  background: var(--fg-hi);
-  color: var(--bg);
-}
-
 h1,
 h2,
 h3,
-p {
+p,
+ul,
+ol,
+dl,
+dd {
   margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+::selection {
+  background: var(--holo);
+  color: var(--bg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--holo);
+  outline-offset: 3px;
+}
+/* pill-shaped focus only on controls (never on containers: radius clips scroll areas) */
+:is(button, a):focus-visible {
+  border-radius: 999px;
+}
+[tabindex='-1']:focus,
+[tabindex='-1']:focus-visible {
+  outline: none;
 }
 
 /* ---------- utilities ---------- */
@@ -131,107 +100,19 @@ p {
   border: 0;
 }
 
-.skip-link {
-  position: fixed;
-  left: 12px;
-  top: -60px;
-  z-index: 200;
-  background: var(--fg-hi);
-  color: var(--bg);
-  padding: 6px 12px;
-  font: 400 20px/1 var(--f-display);
-  text-decoration: none;
-}
-.skip-link:focus {
-  top: 8px;
+.mono {
+  font-family: var(--f-mono);
+  font-variation-settings: var(--mono-casual);
 }
 
-.wrap {
-  width: min(var(--max), 100% - 2 * var(--gutter));
-  margin-inline: auto;
-}
-
-.kicker {
-  font: 400 19px/1 var(--f-display);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim-text);
-}
-
-/* `C:\PORTFOLIO\WORKS>` style label above section titles. */
-.chapter-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font: 400 20px/1 var(--f-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dim-text);
-}
-.chapter-label b {
-  font-weight: 400;
-  background: var(--fg);
-  color: var(--bg);
-  padding: 2px 8px;
-}
-
-/* [ BUTTON ] — bracketed, inverts on hover/focus. */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5ch;
-  padding: 4px 6px;
-  border: 0;
-  background: none;
-  color: var(--fg-hi);
-  font: 400 24px/1 var(--f-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  text-decoration: none;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn::before {
-  content: '[ ';
-  white-space: pre;
-}
-.btn::after {
-  content: ' ]';
-  white-space: pre;
-}
-.btn:hover,
-.btn:focus-visible {
-  background: var(--fg-hi);
-  color: var(--bg);
-}
-
-/* DOS window: double-line frame + inverted title bar. */
-.win {
-  position: relative;
-  border: var(--frame);
-  background: var(--bg);
-}
-.win__bar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 1px 10px;
-  background: var(--fg);
-  color: var(--bg);
-  font: 400 20px/1.2 var(--f-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-/* Blinking block caret, stepped (on/off), never faster than 1Hz. */
+/* Blinking caret, stepped on/off, never faster than 1Hz. */
 .caret {
   display: inline-block;
-  width: 0.6em;
+  width: 0.55em;
   height: 1em;
-  margin-left: 0.1em;
-  vertical-align: -0.12em;
+  margin-left: 0.15em;
+  vertical-align: -0.14em;
+  border-radius: 2px;
   background: currentColor;
   animation: caret 1.06s steps(1, end) infinite;
 }
@@ -239,7 +120,52 @@ p {
   50% { opacity: 0; }
 }
 
-/* ---------- hit-stop freeze: every CSS animation pauses on the same frame ---------- */
+/* ( ROUND BUTTON ) — rounded ASCII brackets that glow on hover. */
+.rbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6ch;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-hi);
+  font: 600 14px/1 var(--f-mono);
+  font-variation-settings: var(--mono-casual);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 999px;
+  transition: text-shadow 0.2s, color 0.2s;
+}
+.rbtn::before {
+  content: '(';
+  color: var(--dim-text);
+  transition: transform 0.25s var(--snap), color 0.2s;
+}
+.rbtn::after {
+  content: ')';
+  color: var(--dim-text);
+  transition: transform 0.25s var(--snap), color 0.2s;
+}
+.rbtn:hover,
+.rbtn:focus-visible {
+  color: #fff;
+  text-shadow: 0 0 10px var(--holo-glow);
+}
+.rbtn:hover::before,
+.rbtn:focus-visible::before {
+  transform: translateX(-3px);
+  color: var(--holo);
+}
+.rbtn:hover::after,
+.rbtn:focus-visible::after {
+  transform: translateX(3px);
+  color: var(--holo);
+}
+
+/* ---------- hit-stop freeze ---------- */
 html.is-frozen *,
 html.is-frozen *::before,
 html.is-frozen *::after {
@@ -247,14 +173,12 @@ html.is-frozen *::after {
   transition: none !important;
 }
 
-/* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-  }
   .caret {
     animation: none;
+  }
+  .rbtn::before,
+  .rbtn::after {
+    transition: none;
   }
 }

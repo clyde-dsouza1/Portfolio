@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { site } from '../data/site';
-import './ui.css';
+import './player.css';
 
 /** Corner ambient player. Off by default, never autoplays, hidden until tracks are listed. */
 export function AmbientPlayer() {
@@ -25,8 +25,8 @@ export function AmbientPlayer() {
     <div className={`player ${open ? 'is-open' : ''} ${playing ? 'is-playing' : ''}`}>
       <audio ref={audio} src={t.src} preload="none" onEnded={() => setI((v) => (v + 1) % tracks.length)} />
       {open && (
-        <div className="player__panel win" id="player-panel">
-          <div className="win__bar" aria-hidden="true">
+        <div className="player__panel" id="player-panel">
+          <div className="player__bar" aria-hidden="true">
             <span>PLAYER.EXE</span>
             <span>{playing ? '> PLAY' : '|| STOP'}</span>
           </div>
@@ -36,11 +36,11 @@ export function AmbientPlayer() {
           </p>
           <p className="player__lic">{t.license}</p>
           <div className="player__ctrls">
-            <button type="button" className="btn" onClick={() => setPlaying((p) => !p)}>
+            <button type="button" className="rbtn" onClick={() => setPlaying((p) => !p)}>
               {playing ? 'Pause' : 'Play'}
             </button>
             {tracks.length > 1 && (
-              <button type="button" className="btn" onClick={() => setI((v) => (v + 1) % tracks.length)}>
+              <button type="button" className="rbtn" onClick={() => setI((v) => (v + 1) % tracks.length)}>
                 Next
               </button>
             )}

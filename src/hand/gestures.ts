@@ -692,3 +692,205 @@ export const GESTURES: Record<GestureId, Gesture> = {
   steeple,
   snap,
 };
+
+/* ------------------------------------------------------------------
+   STAGE CHOREOGRAPHY (single-screen site)
+
+   Tracks are timed in SECONDS. The first keyframe (t: 0) is always the
+   hand's current target at the moment the track starts (filled in by the
+   controller); every later keyframe is a cumulative patch over NEUTRAL
+   (rest pose, arm straight). The controller runs springs on top of the
+   track, so keyframes describe intent and the springs add follow-through
+   and overshoot. `rig` adds the whole-arm channels the Pose type lacks.
+   ------------------------------------------------------------------ */
+
+export type Rig = {
+  /** Whole arm rotation about the elbow (below frame), deg, + = CCW on screen. */
+  armRoll: number;
+  /** Whole arm tilt toward the camera, deg. */
+  armPitch: number;
+  /** Hand-only in-screen bend about the wrist joint (forearm stays), deg, + = CCW. */
+  handRoll: number;
+  scale: number;
+  /** Offset in hand units (before the arm rotation). */
+  ox: number;
+  oy: number;
+};
+
+export type TrackKey = {
+  t: number;
+  pose?: PosePatch;
+  rig?: Partial<Rig>;
+  ease?: 'linear' | 'inOut' | 'out' | 'in' | 'snap' | 'hold';
+};
+
+export type Track = {
+  label: string;
+  /** Seconds after which the palm counts as open (anchor().open starts rising). */
+  openAt: number;
+  keys: TrackKey[];
+};
+
+export const NEUTRAL_RIG: Rig = { armRoll: 0, armPitch: 0, handRoll: 0, scale: 1, ox: 0, oy: 0 };
+
+/** Procedural pointing shape: index straight, others curled in a cascade, thumb tucked. */
+export const POINT_SHAPE: PosePatch = {
+  index: { curl: [0, 3, 2], spread: 0 },
+  middle: f(78, 96, -2),
+  ring: f(84, 100, 0),
+  pinky: f(88, 102, 2),
+  // thumb lies along the curled middle finger, tip forward (not jammed down into the fist)
+  thumb: th(16, 26, 12, 12, 40),
+};
+
+/** Soft closed hand (end of close()). Pinky leads the cascade. */
+const W0 = { pitch: 0, yaw: 0, roll: 0, x: 0, y: 0 };
+const R0: Partial<Rig> = { armRoll: 0, armPitch: 0, handRoll: 0, scale: 1, ox: 0, oy: 0 };
+
+export const CLOSE_TRACK: Track = {
+  label: 'CLOSE',
+  openAt: 99,
+  keys: [
+    { t: 0 },
+    { t: 0.1, pose: { pinky: f(55, 70, 6) }, ease: 'in' },
+    { t: 0.16, pose: { ring: f(52, 66, 3) }, ease: 'in' },
+    { t: 0.22, pose: { middle: f(48, 62, 0), wrist: { ...W0, pitch: 8, y: -0.03 } }, rig: { ...R0, oy: -0.05 }, ease: 'in' },
+    { t: 0.28, pose: { index: f(42, 58, 2), thumb: th(24, 26, 18, 18, 42) }, ease: 'inOut' },
+    { t: 0.5, pose: { pinky: f(48, 60, 6), ring: f(44, 56, 3), middle: f(40, 52, 0), index: f(36, 48, 3), wrist: { ...W0, pitch: 5, y: -0.05 } }, rig: { ...R0, oy: -0.07, scale: 0.98 } },
+  ],
+};
+
+export const STAGE_TRACKS: Record<'home' | 'works' | 'skills' | 'about' | 'contact', Track> = {
+  /* home: dip, rise, crisp SNAP, fan open, palm turns to present toward screen-left */
+  home: {
+    label: 'HELLO',
+    openAt: 0.95,
+    keys: [
+      { t: 0 },
+      {
+        t: 0.16,
+        pose: { index: f(30, 40, 2), middle: f(35, 45, 0), ring: f(48, 58, 2), pinky: f(55, 64, 4), thumb: th(20, 20, 14, 24, 40), wrist: { ...W0, pitch: 12 } },
+        rig: { ...R0, oy: -0.2, scale: 0.97 },
+      },
+      {
+        t: 0.38,
+        pose: { thumb: th(30, 26, 10, 18, 76), middle: f(30, 56, 0), index: f(12, 20, 4), ring: f(62, 82, 2), pinky: f(70, 90, 4), wrist: { pitch: -6 } },
+        rig: { oy: 0.1, scale: 1.03 },
+        ease: 'out',
+      },
+      { t: 0.5, pose: { middle: f(34, 62, 0), thumb: th(33, 28, 12, 17, 80) }, rig: { oy: 0.07 } },
+      // SNAP: middle drives into the palm, thumb flicks out
+      { t: 0.57, pose: { middle: f(88, 100, 0), thumb: th(8, 6, -8, 42, 36), wrist: { roll: -7, pitch: 7 } }, rig: { scale: 1.08, oy: 0.03 }, ease: 'snap' },
+      { t: 0.72, pose: { wrist: { roll: 2, pitch: 0 } }, rig: { scale: 1 }, ease: 'out' },
+      // fan open (index leads)
+      { t: 0.86, pose: { index: f(-6, 0, 16), thumb: th(0, 4, 0, 55, 10) }, ease: 'snap' },
+      { t: 0.92, pose: { middle: f(-5, 0, 4), ring: f(-4, 2, 14) }, ease: 'snap' },
+      { t: 0.98, pose: { pinky: f(-2, 4, 24) }, ease: 'snap' },
+      // present toward screen-left
+      {
+        t: 1.3,
+        pose: { index: f(2, 4, 15), middle: f(3, 5, 4), ring: f(5, 7, 13), pinky: f(7, 9, 22), thumb: th(4, 8, 4, 46, 14), wrist: { yaw: -46, roll: 17, x: 0.3, pitch: -8 } },
+        rig: { armRoll: -8, oy: 0 },
+      },
+      { t: 1.5, pose: { wrist: { yaw: -42, roll: 14 } } },
+    ],
+  },
+
+  /* works: gather into a bud, flip palm up, fingers bloom one by one, settle slightly cupped */
+  works: {
+    label: 'WORKS',
+    openAt: 0.7,
+    keys: [
+      { t: 0 },
+      {
+        t: 0.18,
+        pose: { index: f(45, 55, 0), middle: f(48, 58, 0), ring: f(52, 60, -2), pinky: f(55, 62, -4), thumb: th(28, 25, 20, 10, 70), wrist: { ...W0, pitch: 8 } },
+        rig: { ...R0, oy: -0.05 },
+      },
+      { t: 0.45, pose: { wrist: { yaw: 38, pitch: -30, roll: -14 } }, rig: { oy: -0.14 } },
+      { t: 0.62, pose: { wrist: { yaw: 14, pitch: -62, roll: -10, x: 0.04 } }, ease: 'out' },
+      { t: 0.68, pose: { index: f(-12, -4, 14), thumb: th(0, 0, -8, 52, 8) }, ease: 'snap' },
+      { t: 0.74, pose: { middle: f(-12, -4, 2) }, ease: 'snap' },
+      { t: 0.8, pose: { ring: f(-10, -2, 12) }, ease: 'snap' },
+      { t: 0.86, pose: { pinky: f(-8, 0, 22) }, ease: 'snap' },
+      {
+        t: 1.2,
+        pose: { index: f(18, 20, 12), middle: f(20, 22, 2), ring: f(22, 24, 10), pinky: f(24, 26, 18), thumb: th(8, 12, 8, 42, 24), wrist: { pitch: -60 } },
+        rig: { oy: -0.16, scale: 1.03 },
+      },
+      { t: 1.45, pose: { wrist: { pitch: -58 } } },
+    ],
+  },
+
+  /* skills: fist, then each finger flicks out one at a time (thumb → pinky), palm forward fully spread */
+  skills: {
+    label: 'SKILLS',
+    openAt: 1.08,
+    keys: [
+      { t: 0 },
+      {
+        t: 0.18,
+        pose: { index: CURLED(0), middle: CURLED(0), ring: CURLED(0), pinky: CURLED(0), thumb: FIST_THUMB, wrist: { ...W0 } },
+        rig: { ...R0, scale: 0.96, oy: -0.04 },
+      },
+      { t: 0.36, pose: { thumb: th(-4, 0, -6, 56, 8), wrist: { roll: 3 } }, rig: { scale: 0.99 }, ease: 'snap' },
+      { t: 0.54, pose: { index: f(-8, 0, 18), wrist: { roll: -2 } }, ease: 'snap' },
+      { t: 0.72, pose: { middle: f(-8, 0, 3), wrist: { roll: 2 } }, ease: 'snap' },
+      // ring lifts, the pinky rides along a little (juncturae tendinum)
+      { t: 0.9, pose: { ring: f(-6, 0, 15), pinky: f(70, 82, 4), wrist: { roll: -1.5 } }, ease: 'snap' },
+      { t: 1.08, pose: { pinky: f(-4, 0, 26), wrist: { roll: 0 } }, rig: { scale: 1.04, oy: 0 }, ease: 'snap' },
+      {
+        t: 1.38,
+        pose: { index: f(-2, 2, 16), middle: f(-2, 2, 2), ring: f(0, 2, 14), pinky: f(0, 3, 24), thumb: th(0, 2, 0, 55, 8) },
+        rig: { scale: 1 },
+      },
+      { t: 1.55 },
+    ],
+  },
+
+  /* about: hand relaxes, a slow wrist roll turns it sideways, then it opens: palm toward screen-right */
+  about: {
+    label: 'ABOUT',
+    openAt: 1.12,
+    keys: [
+      { t: 0 },
+      {
+        t: 0.22,
+        pose: { index: f(30, 40, 2), middle: f(34, 46, 0), ring: f(38, 50, 2), pinky: f(42, 54, 4), thumb: th(15, 20, 15, 20, 35), wrist: { ...W0 } },
+        rig: { ...R0 },
+      },
+      { t: 0.95, pose: { wrist: { yaw: 64, roll: -14, x: -0.28, pitch: 4 } }, rig: { armRoll: 6 }, ease: 'inOut' },
+      { t: 1.1, pose: { index: f(2, 4, 10), thumb: th(2, 6, 2, 45, 10) }, ease: 'out' },
+      { t: 1.17, pose: { middle: f(3, 5, 2) }, ease: 'out' },
+      { t: 1.24, pose: { ring: f(5, 7, 8) }, ease: 'out' },
+      { t: 1.31, pose: { pinky: f(7, 9, 14) }, ease: 'out' },
+      { t: 1.55, pose: { wrist: { yaw: 60, roll: -12 } } },
+      { t: 1.7 },
+    ],
+  },
+
+  /* contact: call-me shape rocks twice, then the hand opens and reaches toward the viewer */
+  contact: {
+    label: 'CONTACT',
+    openAt: 1.08,
+    keys: [
+      { t: 0 },
+      {
+        t: 0.2,
+        pose: { index: CURLED(0), middle: CURLED(0), ring: CURLED(0), pinky: f(-4, 0, 22), thumb: th(-6, 0, -6, 58, 0), wrist: { ...W0 } },
+        rig: { ...R0 },
+      },
+      { t: 0.38, pose: { wrist: { yaw: 24, roll: 12 } } },
+      { t: 0.56, pose: { wrist: { yaw: -18, roll: -8 } } },
+      { t: 0.74, pose: { wrist: { yaw: 24, roll: 12 } } },
+      { t: 0.92, pose: { wrist: { yaw: -8, roll: -3 } } },
+      { t: 1.02, pose: { index: f(4, 6, 12), wrist: { yaw: 0, roll: 6, pitch: -4 } }, rig: { scale: 1.04 }, ease: 'snap' },
+      { t: 1.08, pose: { middle: f(6, 8, 2), thumb: th(4, 8, 4, 42, 15) }, ease: 'snap' },
+      { t: 1.14, pose: { ring: f(8, 10, 10) }, ease: 'snap' },
+      { t: 1.2, pose: { pinky: f(10, 12, 18) }, rig: { scale: 1.08 }, ease: 'snap' },
+      // reach toward the viewer: bigger, palm tipped slightly up (the panel sits in front, a little up)
+      { t: 1.45, pose: { wrist: { pitch: -14, roll: 7 } }, rig: { scale: 1.08, oy: -0.04 } },
+      { t: 1.6 },
+    ],
+  },
+};

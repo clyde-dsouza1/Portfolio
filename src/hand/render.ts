@@ -1,49 +1,134 @@
 /* ------------------------------------------------------------------
    ASCII raymarcher. Orthographic camera looking down -z.
-   Each character cell gets two square-ish samples (top/bottom half) so
-   silhouettes can use half-cell glyphs ( ' ` vs . , ) like the reference.
+
+   Output is a grid of (glyph, tone) cells rather than a string, so the
+   component can draw each cell in its own grey (white highlights grading
+   to dim grey falloff) on a canvas.
+
+   - Each character cell gets two square-ish samples (top/bottom half) so
+     silhouettes can use half-cell glyphs ( ° ' vs . o ) like the reference.
+   - Rounded glyph ramp, soft wrap-around lighting, a thin rim glow.
+   - Temporal hysteresis per cell: a cell only changes glyph / tone when its
+     brightness moves clearly past the current step, so a nearly still hand
+     doesn't shimmer.
    ------------------------------------------------------------------ */
 import { BOX_STRIDE, CAP_STRIDE, type Scene } from './skeleton';
 
-/** Brightness ramp, sparse -> dense (tuned to the DOS reference). */
-export const RAMP = " .`':,;-~ri!?7jJ4dSIX$";
+/** Brightness ramp, sparse -> dense. Round glyphs only (no $ S X 4 spikes). */
+export const RAMP = ' .·:;~cosaeO0@';
+/** Number of grey tones (1 = dimmest falloff … TONES = brightest white). 0 = empty cell. */
+export const TONES = 6;
+/** Every glyph the renderer can emit (for glyph atlases). */
+export const GLYPHS = RAMP.slice(1) + "()/\\'°o,_`|~%#$";
+
+export type View = {
+  /** World x at the centre of column 0. */
+  x0: number;
+  /** World y at the top edge of row 0. */
+  yTop: number;
+  /** World size of one cell. */
+  cellW: number;
+  cellH: number;
+};
+
+export type Cells = {
+  cols: number;
+  rows: number;
+  /** Char code per cell (32 = blank). */
+  glyph: Uint16Array;
+  /** Tone per cell: 0 blank, 1..TONES. */
+  tone: Uint8Array;
+};
 
 export type RenderOpts = {
-  /** Cell height / cell width. ~2 for typical monospace with line-height 1. */
-  cellAspect?: number;
-  /** World units visible vertically. */
-  viewHeight?: number;
-  /** Minimum world units visible horizontally (view grows if the grid is narrow). */
-  minViewWidth?: number;
-  /** World y at the centre of the view. */
-  centerY?: number;
-  centerX?: number;
-  /** Smooth-union radius. BASE_BLEND normally; ramp it up (~0.3) to melt the hand into a blob. */
+  /** Smooth-union radius. BASE_BLEND normally. */
   blend?: number;
   /** Figure/ground inversion: the hand is carved out of a filled glyph field. */
   invert?: boolean;
-  /** 'silhouette' (default): dense two-tone fill with a thin sparse rim. 'shaded': full lambert ramp. */
-  look?: 'silhouette' | 'shaded';
+  /** Skip ambient occlusion + use fewer march steps (adaptive quality under load). */
+  cheap?: boolean;
+  /** Disable temporal hysteresis (e.g. single still frames). */
+  noHysteresis?: boolean;
 };
 
-/** Default smooth-union radius: small, so joints blend like flesh but fingers stay separate. */
-export const BASE_BLEND = 0.032;
-let K = BASE_BLEND; // smooth-union radius for the current frame (raised during morphs)
+/** Default smooth-union radius: rounder knuckle/web blends, fingers still separate. */
+export const BASE_BLEND = 0.04;
+let K = BASE_BLEND;
 let INV4K = 1 / (4 * K);
-const MAX_STEPS = 28;
+let maxSteps = 30;
 const HIT_EPS = 0.0025;
 let PAD = K + 0.01;
-const PILLOW = 0.05;
-const GAMMA = 0.8;
+const PILLOW = 0.085;
 
-/* light */
-const LX = 0.62, LY = 0.55, LZ = 0.5;
+/* key light: mostly frontal, a little from the upper right (rounded columns, no half-dark fingers) */
+const LX = 0.28, LY = 0.42, LZ = 0.86;
 const LN = 1 / Math.hypot(LX, LY, LZ);
 const lx = LX * LN, ly = LY * LN, lz = LZ * LN;
+/* half vector for the specular streak (viewer at +z) */
+const HN = 1 / Math.hypot(lx, ly, lz + 1);
+const hx = lx * HN, hy = ly * HN, hz = (lz + 1) * HN;
+
+/* Palm creases (heart, head, life lines) as polylines in palm-local units (x toward the thumb,
+   y toward the fingers, origin at the palm centre, unscaled). They only darken shading. */
+const CREASES: number[][] = [
+  [-0.43, 0.25, -0.2, 0.2, 0.0, 0.24, 0.12, 0.33, 0.17, 0.42],
+  [0.37, 0.15, 0.16, 0.1, -0.08, 0.04, -0.37, -0.05],
+  [0.35, 0.13, 0.19, 0.03, 0.12, -0.13, 0.12, -0.29, 0.17, -0.45],
+];
+const CREASE_W = 0.024;
+
+function creaseAt(x: number, y: number): number {
+  let best = 1e9;
+  for (let k = 0; k < CREASES.length; k++) {
+    const p = CREASES[k];
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], ay = p[i + 1], bx = p[i + 2] - ax, by = p[i + 3] - ay;
+      const px = x - ax, py = y - ay;
+      let h = (px * bx + py * by) / (bx * bx + by * by);
+      if (h < 0) h = 0; else if (h > 1) h = 1;
+      const dx = px - bx * h, dy = py - by * h;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) best = d2;
+    }
+  }
+  return Math.exp(-best / (CREASE_W * CREASE_W));
+}
+
+/** Live-tunable shading constants (exported for the dev harness). */
+export const TUNE = {
+  /** wrap-lighting amount (0 = lambert, 1 = fully wrapped). */
+  wrap: 0.45,
+  ambient: 0.18,
+  /** how much the edge (grazing normal) thins the glyphs. */
+  edgeThin: 0.62,
+  /** rim glow strength on tone. */
+  rim: 0.55,
+  /** glyph hysteresis in ramp steps. */
+  hyst: 0.7,
+  /** max brightness mapped to the ramp (keeps the densest glyphs rare). */
+  gain: 0.84,
+  /** gamma on brightness → glyph index. */
+  gamma: 1.2,
+  /** body brightness → tone (keeps the body grey so rims/highlights read as white accents). */
+  body: 0.7,
+  /** world y where the forearm starts / finishes fading out. */
+  fadeTop: -0.08,
+  fadeBottom: -0.8,
+  /** share of facing-ratio relief vs key light. */
+  relief: 0.7,
+  spec: 0.6,
+  specPow: 60,
+  /** palm hollow darkening. */
+  cup: 0.45,
+  /** finger joint crease darkening (0 = off). */
+  joint: 0.4,
+  /** palm crease darkening (0 = off). */
+  crease: 0.42,
+};
 
 /* ---- persistent buffers (grown on demand) ---- */
 let primN = 0;
-let bb = new Float32Array(6 * 40); // xmin xmax ymin ymax zmin zmax per prim
+let bb = new Float32Array(6 * 40);
 let rowCand = new Int32Array(40);
 let cand = new Int32Array(40);
 let nc = 0;
@@ -51,26 +136,39 @@ let caps: Float32Array = new Float32Array(0);
 let box: Float32Array = new Float32Array(BOX_STRIDE);
 let boxIdx = -1;
 
-let sCap = 0; // samples capacity
-let sHit = new Uint8Array(0);
-let sB = new Float32Array(0); // brightness
-let sZ = new Float32Array(0); // hit depth (z)
+let sCap = 0;
+let sHit = new Uint8Array(0); // 0 miss, 1 hit, 2 near-miss (anti-alias halo)
+let sB = new Float32Array(0); // shade 0..1 (glyph density)
+let sT = new Float32Array(0); // tone 0..1 (colour)
+let sZ = new Float32Array(0);
 let sNx = new Float32Array(0);
 let sNy = new Float32Array(0);
 let sNz = new Float32Array(0);
-let rowChars = new Uint16Array(0);
 
-function ensure(n: number, cols: number) {
+const cells: Cells = { cols: 0, rows: 0, glyph: new Uint16Array(0), tone: new Uint8Array(0) };
+let prevK = new Int8Array(0);
+let prevT = new Int8Array(0);
+
+function ensure(cols: number, rows: number) {
+  const n = cols * rows * 2;
   if (n > sCap) {
     sCap = n;
     sHit = new Uint8Array(n);
     sB = new Float32Array(n);
+    sT = new Float32Array(n);
     sZ = new Float32Array(n);
     sNx = new Float32Array(n);
     sNy = new Float32Array(n);
     sNz = new Float32Array(n);
   }
-  if (rowChars.length < cols) rowChars = new Uint16Array(cols);
+  if (cells.cols !== cols || cells.rows !== rows) {
+    cells.cols = cols;
+    cells.rows = rows;
+    cells.glyph = new Uint16Array(cols * rows);
+    cells.tone = new Uint8Array(cols * rows);
+    prevK = new Int8Array(cols * rows).fill(-1);
+    prevT = new Int8Array(cols * rows).fill(-1);
+  }
 }
 
 /** Scene SDF over the current candidate list. */
@@ -113,7 +211,7 @@ function sdf(px: number, py: number, pz: number): number {
   return d;
 }
 
-function computeBounds(scene: Scene) {
+function computeBounds(scene: Scene, halo: number) {
   caps = scene.caps;
   box = scene.box;
   const n = scene.nCaps;
@@ -124,79 +222,81 @@ function computeBounds(scene: Scene) {
     rowCand = new Int32Array(primN);
     cand = new Int32Array(primN);
   }
+  const pad = PAD + halo;
   for (let i = 0; i < n; i++) {
     const o = i * CAP_STRIDE;
     const ax = caps[o], ay = caps[o + 1], az = caps[o + 2];
     const bx = ax + caps[o + 3], by = ay + caps[o + 4], bz = az + caps[o + 5];
-    const r = Math.max(caps[o + 7], caps[o + 7] + caps[o + 8]) + PAD;
+    const r = Math.max(caps[o + 7], caps[o + 7] + caps[o + 8]) + pad;
     const q = i * 6;
     bb[q] = Math.min(ax, bx) - r; bb[q + 1] = Math.max(ax, bx) + r;
     bb[q + 2] = Math.min(ay, by) - r; bb[q + 3] = Math.max(ay, by) + r;
     bb[q + 4] = Math.min(az, bz) - r; bb[q + 5] = Math.max(az, bz) + r;
   }
-  // box: extent along each world axis = sum |axis_k component| * (h_k + round)
   const b = box;
   const hx = b[12] + b[15], hy = b[13] + b[15], hz = b[14] + b[15];
-  const ex = Math.abs(b[3]) * hx + Math.abs(b[6]) * hy + Math.abs(b[9]) * (hz + PILLOW) + PAD;
-  const ey = Math.abs(b[4]) * hx + Math.abs(b[7]) * hy + Math.abs(b[10]) * (hz + PILLOW) + PAD;
-  const ez = Math.abs(b[5]) * hx + Math.abs(b[8]) * hy + Math.abs(b[11]) * (hz + PILLOW) + PAD;
+  const ex = Math.abs(b[3]) * hx + Math.abs(b[6]) * hy + Math.abs(b[9]) * (hz + PILLOW) + pad;
+  const ey = Math.abs(b[4]) * hx + Math.abs(b[7]) * hy + Math.abs(b[10]) * (hz + PILLOW) + pad;
+  const ez = Math.abs(b[5]) * hx + Math.abs(b[8]) * hy + Math.abs(b[11]) * (hz + PILLOW) + pad;
   const q = n * 6;
   bb[q] = b[0] - ex; bb[q + 1] = b[0] + ex;
   bb[q + 2] = b[1] - ey; bb[q + 3] = b[1] + ey;
   bb[q + 4] = b[2] - ez; bb[q + 5] = b[2] + ez;
 }
 
-/**
- * Render the scene to a cols x rows block of characters (rows joined by "\n").
- * Hot loop is allocation free apart from the per-row strings.
- */
-export function renderAscii(scene: Scene, cols: number, rows: number, opts?: RenderOpts): string {
-  const aspect = opts?.cellAspect ?? 2;
-  const cy = opts?.centerY ?? 0.78;
-  const cx = opts?.centerX ?? 0.05;
-  let viewH = opts?.viewHeight ?? 2.95;
-  const minW = opts?.minViewWidth ?? 1.6;
-  // world size of a cell
-  let cellW = viewH / (rows * aspect);
-  if (cellW * cols < minW) {
-    cellW = minW / cols;
-    viewH = cellW * aspect * rows;
+/** A view that frames the hand like the old fixed camera (used by renderAscii). */
+export function defaultView(cols: number, rows: number, cellAspect = 2): View {
+  let viewH = 2.95;
+  let cellW = viewH / (rows * cellAspect);
+  if (cellW * cols < 1.6) {
+    cellW = 1.6 / cols;
+    viewH = cellW * cellAspect * rows;
   }
-  const cellH = cellW * aspect;
-  const sRows = rows * 2;
-  const sH = cellH / 2;
-  const n = cols * sRows;
-  ensure(n, cols);
+  return { x0: 0.05 - (cols * cellW) / 2 + cellW / 2, yTop: 0.78 + viewH / 2, cellW, cellH: cellW * cellAspect };
+}
+
+/**
+ * Raymarch the scene into the shared cell grid (reused between calls: copy it if you keep it).
+ * Allocation free in steady state.
+ */
+export function renderCells(scene: Scene, cols: number, rows: number, view: View, opts?: RenderOpts): Cells {
+  ensure(cols, rows);
   K = Math.max(0.005, opts?.blend ?? BASE_BLEND);
   INV4K = 1 / (4 * K);
   PAD = K + 0.01;
-  const silhouette = (opts?.look ?? 'silhouette') === 'silhouette';
-  computeBounds(scene);
+  const cheap = !!opts?.cheap;
+  maxSteps = cheap ? 20 : 30;
+  const { x0, yTop, cellW, cellH } = view;
+  const sH = cellH / 2;
+  const sRows = rows * 2;
+  // near misses within this distance light a faint anti-alias halo
+  const halo = cellW * 0.42;
+  computeBounds(scene, halo);
 
-  const x0 = cx - (cols * cellW) / 2 + cellW / 2;
-  const yTop = cy + viewH / 2 - sH / 2;
-
-  // global z range for depth shading
   let zMinAll = 1e9, zMaxAll = -1e9;
   for (let i = 0; i < primN; i++) {
     if (bb[i * 6 + 4] < zMinAll) zMinAll = bb[i * 6 + 4];
     if (bb[i * 6 + 5] > zMaxAll) zMaxAll = bb[i * 6 + 5];
   }
   const zSpan = Math.max(0.3, zMaxAll - zMinAll);
+  const T = TUNE;
+  const aoE1 = 0.035, aoE2 = 0.09;
 
   for (let sr = 0; sr < sRows; sr++) {
-    const wy = yTop - sr * sH;
-    // primitives overlapping this sample row
+    const wy = yTop - (sr + 0.5) * sH;
     let nr = 0;
     for (let i = 0; i < primN; i++) {
       const q = i * 6;
       if (wy >= bb[q + 2] && wy <= bb[q + 3]) rowCand[nr++] = i;
     }
     const rowBase = sr * cols;
+    if (nr === 0) {
+      sHit.fill(0, rowBase, rowBase + cols);
+      continue;
+    }
     for (let c = 0; c < cols; c++) {
       const idx = rowBase + c;
       sHit[idx] = 0;
-      if (nr === 0) continue;
       const wx = x0 + c * cellW;
       nc = 0;
       let zs = -1e9, ze = 1e9;
@@ -210,19 +310,26 @@ export function renderAscii(scene: Scene, cols: number, rows: number, opts?: Ren
         }
       }
       if (nc === 0) continue;
-      // march from front to back
       let z = zs;
       let hit = false;
       let d = 0;
-      for (let s = 0; s < MAX_STEPS; s++) {
+      let dmin = 1e9;
+      for (let s = 0; s < maxSteps; s++) {
         d = sdf(wx, wy, z);
+        if (d < dmin) dmin = d;
         if (d < HIT_EPS) { hit = true; break; }
-        z -= d;
+        z -= d < 0.004 ? 0.004 : d;
         if (z < ze) break;
       }
       if (!hit) {
         if (d < 0.012 && z >= ze) hit = true;
-        else continue;
+        else {
+          if (dmin < halo) {
+            sHit[idx] = 2;
+            sB[idx] = 1 - dmin / halo;
+          }
+          continue;
+        }
       }
       // normal (tetrahedron technique)
       const e = 0.004;
@@ -236,122 +343,247 @@ export function renderAscii(scene: Scene, cols: number, rows: number, opts?: Ren
       const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
 
-      // ambient occlusion: two probes along the normal
-      const a1 = sdf(wx + nx * 0.035, wy + ny * 0.035, z + nz * 0.035);
-      const a2 = sdf(wx + nx * 0.09, wy + ny * 0.09, z + nz * 0.09);
-      let ao = 1 - 3.2 * ((0.035 - a1) + 0.5 * (0.09 - a2));
-      if (ao < 0) ao = 0; else if (ao > 1) ao = 1;
+      let ao = 1;
+      if (!cheap) {
+        const a1 = sdf(wx + nx * aoE1, wy + ny * aoE1, z + nz * aoE1);
+        const a2 = sdf(wx + nx * aoE2, wy + ny * aoE2, z + nz * aoE2);
+        ao = 1 - 3.0 * ((aoE1 - a1) + 0.5 * (aoE2 - a2));
+        if (ao < 0) ao = 0; else if (ao > 1) ao = 1;
+      }
 
-      let diff = nx * lx + ny * ly + nz * lz;
-      if (diff < 0) diff = 0;
-      const rimBase = 1 - (nz < 0 ? 0 : nz);
-      const rim = rimBase * rimBase * rimBase * 0.18;
+      // palm lines: only on the palm side of the palm box
+      let crease = 0;
+      let cup = 0;
+      if (T.crease > 0) {
+        const b = box;
+        const qx = wx - b[0], qy = wy - b[1], qz = z - b[2];
+        const sc = b[15] / 0.088;
+        const pz = (qx * b[9] + qy * b[10] + qz * b[11]) / sc;
+        if (pz > 0.03) {
+          const px = (qx * b[3] + qy * b[4] + qz * b[5]) / sc;
+          const py = (qx * b[6] + qy * b[7] + qz * b[8]) / sc;
+          if (px > -0.46 && px < 0.44 && py > -0.5 && py < 0.48) {
+            crease = creaseAt(px, py) * T.crease;
+            // the hollow of the palm: a touch darker, no gloss (mounds around it catch the light)
+            const cx_ = px / 0.24, cy_ = (py + 0.02) / 0.28;
+            cup = Math.exp(-(cx_ * cx_ + cy_ * cy_));
+          }
+        }
+      }
+
+      // finger joint creases / knuckle hints: nearest finger segment, near its base
+      let nearJ = -1;
+      {
+        let best = 1e9, bh = 0, bf = 0, bl = 0;
+        for (let k = 0; k < nc; k++) {
+          const j = cand[k];
+          if (j === boxIdx) continue;
+          const o = j * CAP_STRIDE;
+          const pax = wx - caps[o], pay = wy - caps[o + 1], paz = z - caps[o + 2];
+          const bax = caps[o + 3], bay = caps[o + 4], baz = caps[o + 5];
+          let h = (pax * bax + pay * bay + paz * baz) * caps[o + 6];
+          if (h < 0) h = 0; else if (h > 1) h = 1;
+          const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h;
+          const dd = Math.sqrt(dx * dx + dy * dy + dz * dz) - (caps[o + 7] + caps[o + 8] * h);
+          if (dd < best) {
+            best = dd;
+            nearJ = j;
+            bh = h;
+            bf = caps[o + 9];
+            bl = caps[o + 6] > 0 ? 1 / Math.sqrt(caps[o + 6]) : 0;
+          }
+        }
+        if (bf > 0 && T.joint > 0) {
+          const off = (bh - (bf === 1 ? 0.1 : 0.02)) * bl;
+          const jw = 0.022;
+          crease = Math.max(crease, Math.exp(-(off * off) / (jw * jw)) * T.joint);
+        }
+      }
+
+      const ndl = nx * lx + ny * ly + nz * lz;
+      let wrap = (ndl + T.wrap) / (1 + T.wrap);
+      if (wrap < 0) wrap = 0;
+      const facing = nz < 0 ? 0 : nz;
+      // rounded falloff: glyphs thin out smoothly toward the silhouette
+      let ef = facing / 0.55;
+      if (ef > 1) ef = 1;
+      ef = ef * ef * (3 - 2 * ef);
       const depth = (z - zMinAll) / zSpan; // 0 back .. 1 front
-      let b: number;
-      if (silhouette) {
-        // two-tone: a dense body with gentle interior modelling, falling off only in a thin rim
-        const facing = nz < 0 ? -nz : nz;
-        let rimF = facing / 0.42;
-        if (rimF > 1) rimF = 1;
-        rimF = rimF * rimF * (3 - 2 * rimF);
-        const body = 0.62 + 0.2 * diff + 0.18 * ao;
-        b = body * (0.22 + 0.78 * rimF) * (0.9 + 0.1 * depth);
-        if (b > 1) b = 1;
-      } else {
-        b = (0.1 + diff * 0.95 + rim) * (0.35 + 0.65 * ao) * (0.62 + 0.38 * depth);
-        if (b > 1) b = 1;
-        b = Math.pow(b, GAMMA);
+      // half facing-ratio (soft rounded relief), half wrapped key light
+      const fr = Math.pow(facing, 0.85);
+      let b = (T.ambient + (1 - T.ambient) * (T.relief * fr + (1 - T.relief) * wrap)) * (0.5 + 0.5 * ao) * (0.85 + 0.15 * depth);
+      // glossy streak along the rounded forms
+      let ndh = nx * hx + ny * hy + nz * hz;
+      if (ndh < 0) ndh = 0;
+      const sp = Math.pow(ndh, T.specPow) * T.spec * ao * (1 - 0.9 * cup);
+      b *= 1 - T.cup * cup;
+      b += sp * 0.18;
+      b *= 1 - T.edgeThin * (1 - ef);
+      b *= 1 - crease;
+      if (b > 1) b = 1;
+      // tone: shade plus a soft rim glow along the outline
+      const rimB = 1 - facing;
+      const rim = rimB * rimB * rimB;
+      let t = b * T.body + rim * T.rim * (0.5 + 0.5 * ao) + sp * 0.7;
+      if (t > 1) t = 1;
+      // the forearm (capsule 0) fades out toward the bottom edge
+      if (nearJ === 0 && wy < T.fadeTop) {
+        let fd = (wy - T.fadeBottom) / (T.fadeTop - T.fadeBottom);
+        if (fd < 0) fd = 0;
+        fd = fd * fd * (3 - 2 * fd);
+        b *= 0.3 + 0.7 * fd;
+        t *= 0.25 + 0.75 * fd;
       }
       sHit[idx] = 1;
       sB[idx] = b;
+      sT[idx] = t;
       sZ[idx] = z;
       sNx[idx] = nx; sNy[idx] = ny; sNz[idx] = nz;
     }
   }
 
-  return compose(cols, rows, opts?.invert ?? false);
+  compose(cols, rows, !!opts?.invert, !!opts?.noHysteresis);
+  return cells;
+}
+
+/**
+ * Legacy string renderer (used for text fallbacks / tests).
+ */
+export function renderAscii(scene: Scene, cols: number, rows: number, opts?: RenderOpts & { cellAspect?: number }): string {
+  const c = renderCells(scene, cols, rows, defaultView(cols, rows, opts?.cellAspect ?? 2), { ...opts, noHysteresis: true });
+  return cellsToText(c);
+}
+
+export function cellsToText(c: Cells): string {
+  const out: string[] = new Array(c.rows);
+  for (let r = 0; r < c.rows; r++) {
+    out[r] = String.fromCharCode.apply(null, c.glyph.subarray(r * c.cols, (r + 1) * c.cols) as unknown as number[]);
+  }
+  return out.join('\n');
 }
 
 const RAMP_CODES = Array.from(RAMP, (ch) => ch.charCodeAt(0));
 const RL = RAMP_CODES.length;
 const CH = (s: string) => s.charCodeAt(0);
-const C_SPACE = CH(' ');
-const C_APOS = CH("'"), C_BTICK = CH('`'), C_QUOT = CH('"');
-const C_DOT = CH('.'), C_COMMA = CH(','), C_US = CH('_');
+const C_SPACE = 32;
+const C_APOS = CH("'"), C_DEG = CH('°');
+const C_DOT = CH('.'), C_O = CH('o'), C_MID = CH('·');
+const C_LP = CH('('), C_RP = CH(')');
 const C_SLASH = CH('/'), C_BSLASH = CH('\\');
-const DEPTH_EDGE = 0.1;
+const C_FIELD = CH('0');
+const DEPTH_EDGE = 0.09;
 
-const C_FIELD = CH('$');
-
-/** Inverted mapping: bright body -> blank, dim rim -> ink. */
-function invChar(b: number): number {
-  let i = Math.floor((1 - b) * 1.6 * (RL - 1) + 0.5) - 7;
-  if (i < 0) i = 0; else if (i > RL - 1) i = RL - 1;
-  return RAMP_CODES[i];
+/** Brightness 0..1 -> tone 1..TONES with hysteresis on cell i. */
+function toneOf(i: number, t: number, hy: boolean): number {
+  const f = t * (TONES - 1);
+  let k = prevT[i];
+  if (!hy || k < 0 || Math.abs(f - k) > 0.72) k = Math.round(f);
+  if (k < 0) k = 0; else if (k > TONES - 1) k = TONES - 1;
+  prevT[i] = k;
+  return k + 1;
 }
 
-function rampChar(b: number): number {
-  let i = Math.floor(b * (RL - 1) + 0.5);
-  if (i < 1) i = 1; else if (i > RL - 1) i = RL - 1;
-  return RAMP_CODES[i];
+/** Shade 0..1 -> ramp char with hysteresis on cell i. */
+function rampOf(i: number, b: number, hy: boolean): number {
+  let x = b * TUNE.gain;
+  if (x < 0) x = 0;
+  x = Math.pow(x, TUNE.gamma);
+  const f = 1 + x * (RL - 2);
+  let k = prevK[i];
+  if (!hy || k < 1 || Math.abs(f - k) > TUNE.hyst) k = Math.round(f);
+  if (k < 1) k = 1; else if (k > RL - 1) k = RL - 1;
+  prevK[i] = k;
+  return RAMP_CODES[k];
 }
 
-/** Turn the sample buffers into characters. */
-function compose(cols: number, rows: number, invert: boolean): string {
-  const out: string[] = new Array(rows);
+/** Turn the sample buffers into cells. */
+function compose(cols: number, rows: number, invert: boolean, noHy: boolean) {
+  const G = cells.glyph, TN = cells.tone;
+  const hy = !noHy;
   for (let r = 0; r < rows; r++) {
     const t = r * 2 * cols;
     const bo = t + cols;
     for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
       const it = t + c, ib = bo + c;
-      const ht = sHit[it], hb = sHit[ib];
+      const ht = sHit[it] === 1, hb = sHit[ib] === 1;
       let ch = C_SPACE;
+      let tone = 0;
       if (ht && hb) {
         let b = (sB[it] + sB[ib]) * 0.5;
+        let tv = (sT[it] + sT[ib]) * 0.5;
         const z = sZ[it] > sZ[ib] ? sZ[it] : sZ[ib];
         // occlusion edge: a neighbour is notably nearer -> this cell sits behind an edge
         let edge = false;
-        if (c > 0 && sHit[it - 1] && sZ[it - 1] - z > DEPTH_EDGE) edge = true;
-        else if (c < cols - 1 && sHit[it + 1] && sZ[it + 1] - z > DEPTH_EDGE) edge = true;
-        else if (r > 0 && sHit[it - cols] && sZ[it - cols] - z > DEPTH_EDGE) edge = true;
-        else if (r < rows - 1 && sHit[ib + cols] && sZ[ib + cols] - z > DEPTH_EDGE) edge = true;
+        if (c > 0 && sHit[it - 1] === 1 && sZ[it - 1] - z > DEPTH_EDGE) edge = true;
+        else if (c < cols - 1 && sHit[it + 1] === 1 && sZ[it + 1] - z > DEPTH_EDGE) edge = true;
+        else if (r > 0 && sHit[it - cols] === 1 && sZ[it - cols] - z > DEPTH_EDGE) edge = true;
+        else if (r < rows - 1 && sHit[ib + cols] === 1 && sZ[ib + cols] - z > DEPTH_EDGE) edge = true;
         if (Math.abs(sZ[it] - sZ[ib]) > DEPTH_EDGE) edge = true;
-        if (edge) b *= 0.3;
-        if (invert) {
-          // negative: the body becomes empty space, the rim and occlusion edges become ink
-          rowChars[c] = invChar(b);
-          continue;
+        if (edge) {
+          b *= 0.25;
+          tv *= 0.35;
         }
-        // silhouette: grazing normal and an empty horizontal neighbour -> directional stroke
-        const nz = (sNz[it] + sNz[ib]) * 0.5;
-        const emptyL = c === 0 || (!sHit[it - 1] && !sHit[ib - 1]);
-        const emptyR = c === cols - 1 || (!sHit[it + 1] && !sHit[ib + 1]);
-        if (!edge && nz < 0.28 && (emptyL || emptyR)) {
-          const nx = sNx[it] + sNx[ib], ny = sNy[it] + sNy[ib];
-          // tangent direction of the outline in screen space
-          const a = Math.atan2(ny, nx); // normal angle
-          const deg = ((a * 180) / Math.PI + 360) % 180; // 0..180
-          if (b > 0.35) {
-            ch = rampChar(b * 0.85);
-          } else if (deg < 22 || deg > 158) ch = rampChar(b);
-          else if (deg < 68) ch = C_BSLASH;
-          else if (deg < 112) ch = rampChar(b);
-          else ch = C_SLASH;
-        } else ch = rampChar(b);
+        if (invert) {
+          // negative: the body becomes empty space, rim and occlusion edges become ink
+          const k = Math.round((1 - b) * 1.5 * (RL - 1)) - 6;
+          if (k >= 1) {
+            ch = RAMP_CODES[k > RL - 1 ? RL - 1 : k];
+            tone = TONES;
+          }
+          prevK[i] = -1;
+        } else {
+          const nz = (sNz[it] + sNz[ib]) * 0.5;
+          const emptyL = c === 0 || (sHit[it - 1] !== 1 && sHit[ib - 1] !== 1);
+          const emptyR = c === cols - 1 || (sHit[it + 1] !== 1 && sHit[ib + 1] !== 1);
+          if (!edge && nz < 0.3 && (emptyL || emptyR)) {
+            // silhouette cell: rounded stroke that follows the outline
+            const nx = sNx[it] + sNx[ib], ny = sNy[it] + sNy[ib];
+            const deg = ((Math.atan2(ny, nx) * 180) / Math.PI + 360) % 180;
+            if (deg < 30 || deg > 150) ch = emptyL && !emptyR ? C_LP : emptyR && !emptyL ? C_RP : rampOf(i, b, hy);
+            else if (deg < 62) ch = C_BSLASH;
+            else if (deg < 118) ch = rampOf(i, b, hy);
+            else ch = C_SLASH;
+            if (ch !== RAMP_CODES[prevK[i]]) prevK[i] = -1;
+            tone = toneOf(i, Math.max(tv, 0.55), hy);
+          } else {
+            ch = rampOf(i, b, hy);
+            tone = toneOf(i, tv, hy);
+          }
+        }
       } else if (invert) {
-        // field ink fills whatever half the hand doesn't
-        ch = ht ? (hb ? C_SPACE : C_COMMA) : hb ? C_QUOT : C_FIELD;
+        ch = ht ? C_DOT : hb ? C_APOS : C_FIELD;
+        tone = ht || hb ? TONES : 3;
+        prevK[i] = -1;
       } else if (ht) {
-        // shape occupies only the top half: bottom edge of a form
-        const b = sB[it];
-        ch = b > 0.55 ? C_QUOT : b > 0.25 ? C_APOS : C_BTICK;
+        // shape fills only the top half: underside of a form
+        const b = sT[it];
+        ch = b > 0.5 ? C_DEG : C_APOS;
+        tone = toneOf(i, 0.35 + b * 0.6, hy);
+        prevK[i] = -1;
       } else if (hb) {
-        const b = sB[ib];
-        ch = b > 0.55 ? C_US : b > 0.25 ? C_COMMA : C_DOT;
+        // shape fills only the bottom half: top edge of a form (rounded cap)
+        const b = sT[ib];
+        ch = b > 0.5 ? C_O : C_DOT;
+        tone = toneOf(i, 0.35 + b * 0.6, hy);
+        prevK[i] = -1;
+      } else {
+        // anti-alias halo: faint dot where the surface passes just outside the samples
+        // (outer silhouette only: not in the slots between fingers)
+        const h = Math.max(sHit[it] === 2 ? sB[it] : 0, sHit[ib] === 2 ? sB[ib] : 0);
+        const hitL = c > 0 && (sHit[it - 1] === 1 || sHit[ib - 1] === 1);
+        const hitR = c < cols - 1 && (sHit[it + 1] === 1 || sHit[ib + 1] === 1);
+        const hitU = r > 0 && sHit[it - cols] === 1;
+        const hitD = r < rows - 1 && sHit[ib + cols] === 1;
+        if (h > 0.45 && !(hitL && hitR) && !(hitU && hitD)) {
+          ch = h > 0.8 ? C_MID : C_DOT;
+          tone = 1;
+        }
+        prevK[i] = -1;
+        if (tone === 0) prevT[i] = -1;
       }
-      rowChars[c] = ch;
+      G[i] = ch;
+      TN[i] = tone;
     }
-    out[r] = String.fromCharCode.apply(null, rowChars.subarray(0, cols) as unknown as number[]);
   }
-  return out.join('\n');
 }
